@@ -71,6 +71,10 @@ FRONTEND_DIR = ROOT.parent / "frontend"
 MODEL_PATH = ROOT / "models" / "climate_risk_models.joblib"
 METADATA_PATH = ROOT / "models" / "model_metadata.json"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+# Forecast cache: reuse successful weather data for 30 minutes
+FORECAST_CACHE_SECONDS = 30 * 60
+forecast_cache = {}
+forecast_cache_lock = threading.Lock()
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 GEOCODING_MIN_INTERVAL_SECONDS = 1.1
 GEOCODING_CACHE_SECONDS = 24 * 60 * 60
@@ -1709,6 +1713,14 @@ def score_weather_input(weather):
 
 
 def fetch_forecast(latitude, longitude):
+    cache_key = (round(float(latitude), 4), round(float(longitude), 4))
+
+    # Check cache first
+    with forecast_cache_lock:
+        cached = forecast_cache.get(cache_key)
+        if cached and time.monotonic() - cached["stored_at"] < FORECAST_CACHE_SECONDS:
+            return [dict(row) for row in cached["rows"]]
+
     query = urlencode({
         "latitude": latitude,
         "longitude": longitude,
@@ -1719,10 +1731,12 @@ def fetch_forecast(latitude, longitude):
         "forecast_days": 7,
         "timezone": "Asia/Kolkata",
     })
+
     req = Request(
         FORECAST_URL + "?" + query,
         headers={"User-Agent": "ClimateRiskAI/1.0 local risk prototype"},
     )
+
     with urlopen(req, timeout=30) as response:
         if response.status != 200:
             raise RuntimeError(
@@ -1734,6 +1748,7 @@ def fetch_forecast(latitude, longitude):
 
     daily = payload.get("daily") or {}
     dates = daily.get("time") or []
+
     columns = {
         "temperature_2m_max_c": daily.get("temperature_2m_max") or [],
         "relative_humidity_2m_mean_pct": daily.get(
@@ -1742,27 +1757,41 @@ def fetch_forecast(latitude, longitude):
         "precipitation_sum_mm": daily.get("precipitation_sum") or [],
         "wind_speed_10m_max_kmh": daily.get("wind_speed_10m_max") or [],
     }
+
     if not dates or any(len(values) != len(dates) for values in columns.values()):
         raise RuntimeError("Open-Meteo returned incomplete daily forecast data")
+
     if len(dates) != 7:
         raise RuntimeError(
             "Open-Meteo returned {} forecast days; exactly 7 are required".format(
                 len(dates)
             )
         )
+
     elevation = payload.get("elevation")
     if elevation is None:
         raise RuntimeError("Open-Meteo did not return elevation for this location")
 
     forecast_rows = []
+
     for index, forecast_date in enumerate(dates):
         row = {"date": forecast_date, "elevation_m": float(elevation)}
+
         for feature, values in columns.items():
             value = values[index]
             if value is None or not math.isfinite(float(value)):
                 raise RuntimeError("Forecast contains a missing climate feature")
             row[feature] = float(value)
+
         forecast_rows.append(row)
+
+    # Store successful forecast for 30 minutes
+    with forecast_cache_lock:
+        forecast_cache[cache_key] = {
+            "stored_at": time.monotonic(),
+            "rows": [dict(row) for row in forecast_rows],
+        }
+
     return forecast_rows
 
 
