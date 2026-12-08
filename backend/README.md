@@ -87,3 +87,28 @@ Open-Meteo weather data is CC BY 4.0; retain attribution to
 [Open-Meteo](https://open-meteo.com/). Training place coordinates link to
 their OpenStreetMap objects and are © OpenStreetMap contributors under ODbL.
 The map uses OpenStreetMap tiles and attribution in the existing UI.
+
+## Admin-controlled account access
+
+Before normal users can use the platform, create the single Admin account
+from the project root using the existing virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app backend\app.py setup-admin
+```
+
+The command prompts for account details and a hidden, confirmed password.
+There is no public Admin registration endpoint or default Admin credential.
+Public signup creates a pending user; only an Admin can approve, reject,
+block/unblock, delete, reset a user's password through an emailed one-time
+link, or change feature permissions. Users can update their own profile and
+password after signing in.
+
+User, access, permission, audit, login-history, and server-side session data
+are stored in `users.db`. Climate-risk, geocoding, and Digital Twin APIs check
+the current account state on every request. State-changing requests require a
+CSRF token. Sessions expire after 30 minutes. For deployment, set a private
+`CLIMATERISK_SECRET_KEY`, `CLIMATERISK_COOKIE_SECURE=true`, and
+`CLIMATERISK_ENV=production`; the app refuses to start in production without
+the secret and secure cookie settings. Configure the documented SMTP variables
+to enable self-service and Admin-initiated password-reset email.

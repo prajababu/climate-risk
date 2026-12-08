@@ -1363,3 +1363,1146 @@ footer {
     }
 
 }
+
+/* Fix Leaflet map tile alignment */
+.leaflet-container img,
+.leaflet-tile {
+    max-width: none !important;
+    max-height: none !important;
+}
+
+.leaflet-container {
+    overflow: hidden;
+    background: #e5e7eb;
+}
+
+/* ACCOUNT AND AUTHENTICATION */
+
+.account-shortcut {
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    text-align: left;
+    cursor: pointer;
+}
+
+.account-shortcut:focus-visible,
+.text-button:focus-visible,
+.password-toggle:focus-visible {
+    outline: 2px solid #35c8e9;
+    outline-offset: 3px;
+}
+
+.account-page {
+    padding-top: 30px;
+}
+
+.account-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+.account-heading h1 {
+    margin-bottom: 8px;
+    color: #f1f7ff;
+    font-size: 25px;
+}
+
+.account-heading p,
+.account-intro {
+    color: #91a9c5;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.account-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+    gap: 20px;
+    align-items: stretch;
+}
+
+.account-card {
+    padding: 28px;
+    background:
+        radial-gradient(ellipse at top left, rgba(34, 197, 232, 0.08), transparent 55%),
+        #14243a;
+}
+
+.account-screen[hidden] {
+    display: none;
+}
+
+.account-screen h2,
+.account-aside h2 {
+    color: #eaf5ff;
+    font-size: 20px;
+}
+
+.account-intro {
+    margin: 8px 0 22px;
+}
+
+.account-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.account-form label {
+    margin-top: 5px;
+    color: #b6c7d9;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.account-form input {
+    width: 100%;
+    min-width: 0;
+    padding: 12px 13px;
+    color: #eaf5ff;
+    background: #0c1b2e;
+    border: 1px solid #29415d;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13px;
+}
+
+.account-form input:focus {
+    border-color: #27c5e8;
+    outline: 2px solid rgba(39, 197, 232, 0.2);
+}
+
+.password-field {
+    display: flex;
+    gap: 8px;
+}
+
+.password-toggle {
+    flex: 0 0 62px;
+    color: #43cde9;
+    background: #10243b;
+    border: 1px solid #294d67;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.field-hint {
+    margin-top: -5px;
+    color: #8294a9;
+    font-size: 10px;
+}
+
+.account-primary-button,
+.account-secondary-button {
+    min-height: 44px;
+    margin-top: 9px;
+    padding: 11px 16px;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.account-primary-button {
+    color: #061521;
+    background: linear-gradient(110deg, #27c5e8, #48d8d1);
+    border: 1px solid #27c5e8;
+}
+
+.account-secondary-button {
+    width: 100%;
+    color: #c5d8eb;
+    background: #152840;
+    border: 1px solid #35516f;
+}
+
+.account-primary-button:hover,
+.account-secondary-button:hover {
+    filter: brightness(1.08);
+}
+
+.account-primary-button:disabled,
+.account-secondary-button:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+.account-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-top: 20px;
+    color: #8294a9;
+    font-size: 11px;
+}
+
+.text-button {
+    padding: 2px 0;
+    color: #43cde9;
+    background: none;
+    border: 0;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.account-status {
+    min-height: 20px;
+    margin-top: 17px;
+    color: #53d8ae;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.account-status-error {
+    color: #ff9a90;
+}
+
+.profile-details {
+    display: grid;
+    gap: 11px;
+    margin: 20px 0;
+}
+
+.profile-details > div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px;
+    background: #0c1b2e;
+    border: 1px solid #29415d;
+    border-radius: 8px;
+}
+
+.profile-details span {
+    color: #8294a9;
+    font-size: 11px;
+}
+
+.profile-details strong {
+    color: #eaf5ff;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.profile-details small {
+    color: #91a9c5;
+    font-size: 10px;
+}
+
+.account-aside {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 300px;
+    padding: 30px;
+    background:
+        radial-gradient(circle at 75% 15%, rgba(39, 197, 232, 0.22), transparent 38%),
+        linear-gradient(145deg, #12354b, #101d30 70%);
+    border: 1px solid #24546a;
+    border-radius: 12px;
+}
+
+.account-aside-icon {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    margin-bottom: 24px;
+    color: #48d8ed;
+    background: rgba(39, 197, 232, 0.13);
+    border: 1px solid rgba(39, 197, 232, 0.35);
+    border-radius: 14px;
+    font-size: 23px;
+    place-items: center;
+}
+
+.account-aside h2 {
+    max-width: 340px;
+    font-size: 22px;
+    line-height: 1.4;
+}
+
+.account-aside p {
+    max-width: 390px;
+    margin-top: 14px;
+    color: #a4bad0;
+    font-size: 12px;
+    line-height: 1.8;
+}
+
+@media (max-width: 750px) {
+    .account-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .account-aside {
+        min-height: 230px;
+    }
+}
+
+@media (max-width: 450px) {
+    .account-card,
+    .account-aside {
+        padding: 20px;
+    }
+
+    .account-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.account-state-icon {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    margin-bottom: 18px;
+    color: #43cde9;
+    background: rgba(39, 197, 232, 0.12);
+    border: 1px solid rgba(39, 197, 232, 0.35);
+    border-radius: 50%;
+    font-size: 23px;
+    place-items: center;
+}
+
+.account-state-denied {
+    color: #ff9a90;
+    background: rgba(255, 122, 114, 0.1);
+    border-color: rgba(255, 122, 114, 0.4);
+}
+
+.admin-page {
+    padding-top: 30px;
+}
+
+.admin-heading,
+.admin-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 20px;
+}
+
+.admin-heading h1 {
+    margin-bottom: 7px;
+    color: #f1f7ff;
+    font-size: 25px;
+}
+
+.admin-heading p,
+.admin-section-heading p {
+    color: #91a9c5;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.admin-refresh {
+    width: auto;
+    margin: 0;
+}
+
+.admin-stats-grid {
+    margin-bottom: 20px;
+}
+
+.admin-system-panel,
+.admin-users-panel {
+    margin-bottom: 20px;
+}
+
+.admin-system-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 16px 0;
+}
+
+.admin-system-status span {
+    padding: 9px 12px;
+    color: #9fb3c9;
+    background: #0c1b2e;
+    border: 1px solid #29415d;
+    border-radius: 8px;
+    font-size: 11px;
+}
+
+.admin-system-status strong {
+    margin-left: 5px;
+    color: #53d8ae;
+    text-transform: capitalize;
+}
+
+.admin-user-filters {
+    display: flex;
+    gap: 9px;
+}
+
+.admin-user-filters input,
+.admin-user-filters select {
+    min-height: 38px;
+    padding: 8px 10px;
+    color: #eaf5ff;
+    background: #0c1b2e;
+    border: 1px solid #29415d;
+    border-radius: 7px;
+    font: inherit;
+    font-size: 11px;
+}
+
+.admin-user-filters input {
+    min-width: 220px;
+}
+
+.admin-table-wrap {
+    overflow-x: auto;
+}
+
+.admin-user-table {
+    width: 100%;
+    min-width: 1050px;
+    border-collapse: collapse;
+    color: #c6d5e5;
+    font-size: 11px;
+}
+
+.admin-user-table th,
+.admin-user-table td {
+    padding: 11px 9px;
+    border-bottom: 1px solid #253a52;
+    text-align: left;
+    vertical-align: top;
+}
+
+.admin-user-table th {
+    color: #829bb6;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.user-status-cell {
+    font-weight: 700;
+    text-transform: capitalize;
+}
+
+.user-status-approved {
+    color: #53d8ae;
+}
+
+.user-status-pending {
+    color: #f3cb68;
+}
+
+.user-status-rejected,
+.user-status-blocked {
+    color: #ff9a90;
+}
+
+.admin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 160px;
+}
+
+.admin-action-button {
+    padding: 6px 8px;
+    color: #a9eaf4;
+    background: #102a3e;
+    border: 1px solid #276079;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.admin-action-button:hover {
+    background: #17425a;
+}
+
+.admin-action-danger {
+    color: #ffb1aa;
+    background: #39212a;
+    border-color: #78414a;
+}
+
+.admin-permission-list {
+    display: grid;
+    min-width: 145px;
+    gap: 6px;
+    padding: 9px;
+    background: #0c1b2e;
+    border: 1px solid #29415d;
+    border-radius: 7px;
+}
+
+.admin-permission-list label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #b6c7d9;
+    font-size: 10px;
+}
+
+.admin-permission-list input {
+    accent-color: #27c5e8;
+}
+
+.admin-logs-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.admin-log-list {
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.admin-log-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 12px;
+    background: #0c1b2e;
+    border: 1px solid #263d57;
+    border-radius: 7px;
+    overflow-wrap: anywhere;
+}
+
+.admin-log-entry strong {
+    color: #c9d9e8;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.admin-log-entry small,
+.admin-log-empty,
+.admin-feedback {
+    color: #829bb6;
+    font-size: 10px;
+    line-height: 1.6;
+}
+
+.admin-feedback {
+    min-height: 16px;
+}
+
+@media (max-width: 900px) {
+    .admin-section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .admin-user-filters {
+        width: 100%;
+    }
+
+    .admin-user-filters input {
+        flex: 1;
+    }
+}
+
+@media (max-width: 650px) {
+    .admin-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .admin-logs-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .admin-user-filters {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .admin-user-filters input {
+        min-width: 0;
+    }
+}
+
+/* 7-Day Alert Forecast - Horizontal Box Layout */
+.alert-forecast-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(150px, 1fr));
+    gap: 12px;
+    width: 100%;
+    overflow-x: auto;
+    padding: 8px 2px 14px;
+}
+
+.alert-forecast-grid .alert-hazard-item {
+    min-width: 150px;
+    padding: 14px;
+    border: 1px solid rgba(0, 220, 255, 0.22);
+    border-radius: 12px;
+    background: rgba(15, 35, 60, 0.75);
+}
+
+.alert-forecast-grid .alert-hazard-item strong {
+    display: block;
+    margin-bottom: 12px;
+    color: #35d9f5;
+    font-size: 14px;
+}
+
+.alert-forecast-grid .alert-hazard-item p {
+    margin: 7px 0;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+@media (max-width: 1100px) {
+    .alert-forecast-grid {
+        grid-template-columns: repeat(7, 150px);
+    }
+}
+
+/* =========================================
+   CLIMATERISK AI - BLUE & WHITE THEME
+   Visual changes only - preserve functionality
+========================================= */
+
+:root {
+    --page-bg: #f1f3f6;
+    --white: #ffffff;
+    --blue: #398fbd;
+    --blue-dark: #1769aa;
+    --blue-light: #dcecf8;
+    --text-dark: #263445;
+    --text-muted: #64748b;
+    --border-light: #d5e2ec;
+}
+
+/* Main page */
+body {
+    background: var(--page-bg);
+    color: var(--text-dark);
+}
+
+.main-content {
+    background: var(--page-bg);
+}
+
+/* Sidebar - retain existing dimensions and position */
+.sidebar {
+    background: #202b33;
+    border-right: 1px solid #34434e;
+}
+
+.nav-link {
+    color: #d2dce5;
+}
+
+.nav-link:hover {
+    background: #344b5c;
+    color: #ffffff;
+}
+
+.nav-link.active {
+    background: #1769aa;
+    color: #ffffff;
+    border-left-color: #7cc5f0;
+}
+
+/* Top navigation */
+.topbar {
+    background: var(--blue);
+    color: #ffffff;
+    padding: 16px 20px;
+    border-bottom: 0;
+    border-radius: 4px;
+}
+
+.topbar h2,
+.topbar p,
+.profile strong,
+.profile small {
+    color: #ffffff;
+}
+
+/* Main module headings */
+.welcome-section h1,
+.module-page h1,
+.map-heading h1,
+.account-heading h1,
+.admin-heading h1 {
+    display: block;
+    padding: 12px 16px;
+    margin-bottom: 12px;
+    color: #ffffff;
+    background: var(--blue);
+    border-radius: 4px;
+}
+
+/* Heading descriptions */
+.welcome-section p,
+.module-page > p,
+.map-heading p,
+.account-heading p,
+.admin-heading p {
+    color: var(--text-muted);
+}
+
+/* White cards and panels */
+.stat-card,
+.panel,
+.location-panel,
+.map-panel,
+.map-controls,
+.account-card,
+.twin-location-panel,
+.twin-scenario-panel,
+.twin-weather-panel,
+.twin-risk-card,
+.climate-risk-analysis,
+.map-risk-analysis {
+    background: var(--white);
+    border: 1px solid var(--border-light);
+    box-shadow: 0 1px 4px rgba(20, 50, 80, 0.06);
+}
+
+/* Blue section header bars */
+.panel-header {
+    background: var(--blue);
+    color: #ffffff;
+    padding: 12px 15px;
+    margin: -22px -22px 20px;
+    border-radius: 8px 8px 0 0;
+}
+
+.panel-header h3,
+.panel-header p {
+    color: #ffffff;
+}
+
+/* Headings inside cards */
+.panel h3,
+.location-panel h3,
+.map-controls h3,
+.twin-location-panel h3,
+.twin-section-heading h3,
+.twin-weather-panel h3,
+.account-screen h2,
+.account-aside h2 {
+    color: var(--blue-dark);
+}
+
+/* General text */
+.stat-top,
+.stat-card small,
+.panel-header p,
+.module-page .panel p,
+.twin-location-panel p,
+.twin-section-heading p,
+.risk-empty-state,
+.account-intro {
+    color: var(--text-muted);
+}
+
+/* Risk score cards */
+.risk-score-card,
+.twin-weather-readout > div,
+.twin-control,
+.twin-score-pair > div,
+.twin-weather-row,
+.map-location-info {
+    background: #f7fafc;
+    border-color: var(--border-light);
+}
+
+.risk-score-heading,
+.twin-control label,
+.twin-weather-readout strong,
+.twin-weather-row strong,
+.twin-score-pair strong,
+.risk-details-grid h4 {
+    color: var(--text-dark);
+}
+
+/* Form controls */
+input,
+select,
+textarea,
+.filter-group select,
+.account-form input,
+.admin-user-filters input,
+.admin-user-filters select,
+.geocoding-endpoint-control input,
+.twin-control input {
+    color: var(--text-dark);
+    background: #ffffff;
+    border-color: #bdcedd;
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: #8795a3;
+}
+
+.filter-group label,
+.account-form label {
+    color: var(--text-dark);
+}
+
+/* Buttons */
+.view-button,
+.geocoding-endpoint-control button,
+.twin-secondary-button,
+.account-secondary-button {
+    color: #ffffff;
+    background: var(--blue-dark);
+    border-color: var(--blue-dark);
+}
+
+/* Tables */
+.admin-user-table {
+    color: var(--text-dark);
+}
+
+.admin-user-table th {
+    color: var(--blue-dark);
+    background: #eaf3f9;
+}
+
+.admin-user-table th,
+.admin-user-table td {
+    border-bottom-color: var(--border-light);
+}
+
+/* Forecast cards */
+.alert-forecast-grid .alert-hazard-item {
+    background: #ffffff;
+    border-color: var(--border-light);
+}
+
+.alert-forecast-grid .alert-hazard-item strong {
+    color: var(--blue-dark);
+}
+
+/* Keep map visible and functional */
+#climateMap,
+.leaflet-container {
+    background: #e5e7eb;
+}
+
+/* Keep existing risk status colors */
+.low-text,
+.low,
+.very-high-text,
+.moderate-text,
+.warning-text,
+.high,
+.moderate {
+    /* Existing risk status colors are preserved */
+}
+
+/* Account information */
+.profile-details > div,
+.admin-system-status span,
+.admin-log-entry,
+.admin-permission-list {
+    background: #f7fafc;
+    border-color: var(--border-light);
+}
+
+.profile-details strong,
+.admin-log-entry strong {
+    color: var(--text-dark);
+}
+
+/* Responsive layout remains controlled by existing media queries */
+
+/* =========================================
+   HEADING TEXT COLOR FIX - ALL MODULES
+========================================= */
+
+/* All common section header bars */
+.panel-header,
+.section-header,
+.card-header,
+.module-header {
+    background: #398fbd !important;
+    color: #ffffff !important;
+}
+
+/* Force every text element inside header bars to white */
+.panel-header *,
+.section-header *,
+.card-header *,
+.module-header * {
+    color: #ffffff !important;
+}
+
+/* Climate risk analysis heading */
+.climate-risk-analysis h3 {
+    display: block;
+    padding: 12px 15px;
+    margin: -22px -22px 18px;
+    color: #ffffff !important;
+    background: #398fbd !important;
+    border-radius: 8px 8px 0 0;
+}
+
+/* Other module main headings */
+.module-page h1,
+.welcome-section h1,
+.map-heading h1,
+.account-heading h1,
+.admin-heading h1 {
+    color: #ffffff !important;
+    background: #398fbd !important;
+}
+
+/* Headings inside white cards and panels */
+.panel > h2,
+.panel > h3,
+.panel > h4,
+.location-panel > h3,
+.map-controls > h3,
+.twin-section-heading h3,
+.twin-weather-panel h3 {
+    color: #1769aa !important;
+}
+
+/* Keep normal descriptions readable */
+.panel p,
+.module-page > p,
+.panel-header p {
+    line-height: 1.6;
+}
+
+/* Keep all section header text readable */
+.panel-header h1,
+.panel-header h2,
+.panel-header h3,
+.panel-header h4,
+.panel-header p,
+.panel-header span,
+.panel-header strong {
+    color: #ffffff !important;
+}
+
+/* ==========================================
+   FIX: CLIMATE RISK PANEL HEADINGS
+   Dashboard + AI Risk Prediction + GIS Map
+========================================== */
+
+body .app-container .main-content
+.page section.panel.climate-risk-analysis > h3 {
+    display: block !important;
+    width: calc(100% + 44px) !important;
+    margin: -22px -22px 18px !important;
+    padding: 12px 15px !important;
+
+    background: #398fbd !important;
+    color: #ffffff !important;
+
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    border-radius: 8px 8px 0 0 !important;
+}
+
+/* All existing blue panel header bars */
+body .app-container .main-content .panel-header h3,
+body .app-container .main-content .panel-header p {
+    color: #ffffff !important;
+}
+
+/* Preserve normal headings inside white panels */
+body .app-container .main-content .panel > h3:not(.climate-risk-title) {
+    color: #1769aa;
+}
+
+
+/* =========================================
+   CLIMATERISK AI - ADVANCED CHAT ASSISTANT
+   Isolated widget styles; existing modules unchanged.
+========================================= */
+.climate-chat-widget {
+    position: fixed;
+    right: 24px;
+    bottom: 22px;
+    z-index: 12000;
+    font-family: 'Inter', sans-serif;
+}
+.climate-chat-launcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 54px;
+    padding: 0 19px;
+    border: 1px solid #1d83b5;
+    border-radius: 30px;
+    color: #fff;
+    background: linear-gradient(135deg, #123e59, #176da0);
+    box-shadow: 0 12px 34px rgba(4, 24, 42, .28);
+    cursor: pointer;
+    font: 700 13px 'Inter', sans-serif;
+}
+.climate-chat-launcher:hover { filter: brightness(1.09); transform: translateY(-1px); }
+.climate-chat-launcher-icon { font-size: 20px; color: #75e3ff; }
+.climate-chat-panel {
+    position: absolute;
+    right: 0;
+    bottom: 68px;
+    display: flex;
+    flex-direction: column;
+    width: min(390px, calc(100vw - 28px));
+    height: min(610px, calc(100vh - 115px));
+    min-height: 390px;
+    overflow: hidden;
+    border: 1px solid #c8d9e6;
+    border-radius: 18px;
+    background: #fff;
+    color: #1b2b3a;
+    box-shadow: 0 18px 55px rgba(5, 23, 40, .28);
+}
+.climate-chat-panel[hidden] { display: none !important; }
+.climate-chat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 15px 16px;
+    color: #fff;
+    background: linear-gradient(120deg, #123e59, #237eae);
+}
+.climate-chat-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.climate-chat-avatar {
+    display: grid;
+    place-items: center;
+    width: 37px;
+    height: 37px;
+    flex: 0 0 37px;
+    border-radius: 12px;
+    color: #b5f2ff;
+    background: rgba(255,255,255,.13);
+    font-size: 21px;
+}
+.climate-chat-brand strong { display: block; font-size: 13px; line-height: 1.4; }
+.climate-chat-brand small { display: block; margin-top: 3px; color: #d5edf8; font-size: 10px; }
+.climate-chat-online-dot {
+    display: inline-block;
+    width: 7px; height: 7px; margin-right: 4px;
+    border-radius: 50%; background: #65e5a5;
+}
+.climate-chat-header-actions { display: flex; gap: 5px; }
+.climate-chat-header-actions button {
+    width: 31px; height: 31px; border: 0; border-radius: 8px;
+    color: #fff; background: rgba(255,255,255,.13);
+    cursor: pointer; font-size: 19px;
+}
+.climate-chat-context {
+    padding: 8px 13px;
+    border-bottom: 1px solid #e5edf3;
+    color: #597084;
+    background: #f5f9fc;
+    font-size: 10px;
+    line-height: 1.45;
+}
+.climate-chat-messages {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    padding: 15px 13px;
+    background: #fbfdff;
+}
+.climate-chat-message { display: flex; width: 100%; }
+.climate-chat-message.user { justify-content: flex-end; }
+.climate-chat-message-bubble {
+    max-width: 88%;
+    padding: 10px 12px;
+    border: 1px solid #e2eaf0;
+    border-radius: 13px 13px 13px 4px;
+    color: #243849;
+    background: #fff;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.climate-chat-message.user .climate-chat-message-bubble {
+    border-color: #176da0;
+    border-radius: 13px 13px 4px 13px;
+    color: #fff;
+    background: #176da0;
+}
+.climate-chat-message.error .climate-chat-message-bubble {
+    border-color: #f2c4c4; color: #8b2929; background: #fff7f7;
+}
+.climate-chat-suggestions {
+    display: flex; gap: 7px; overflow-x: auto;
+    padding: 8px 12px 10px; border-top: 1px solid #edf1f5;
+}
+.climate-chat-suggestions button {
+    flex: 0 0 auto; padding: 7px 9px; border: 1px solid #c9dce9;
+    border-radius: 16px; color: #17628e; background: #f5faff;
+    cursor: pointer; font: 600 10px 'Inter', sans-serif;
+}
+.climate-chat-composer {
+    display: flex; align-items: flex-end; gap: 8px;
+    padding: 10px 11px; border-top: 1px solid #e5edf3; background: #fff;
+}
+.climate-chat-composer textarea {
+    flex: 1; min-height: 40px; max-height: 100px; resize: none;
+    padding: 10px 11px; border: 1px solid #cbd9e4; border-radius: 12px;
+    color: #243849; background: #fff; font: 12px 'Inter', sans-serif;
+}
+.climate-chat-composer textarea:focus {
+    outline: 2px solid rgba(35,126,174,.18); border-color: #237eae;
+}
+.climate-chat-composer button {
+    display: grid; place-items: center; width: 40px; height: 40px;
+    flex: 0 0 40px; border: 0; border-radius: 12px;
+    color: #fff; background: #176da0; cursor: pointer; font-size: 17px;
+}
+.climate-chat-composer button:disabled { opacity: .55; cursor: wait; }
+.climate-chat-footer {
+    padding: 0 12px 8px; color: #738494; background: #fff;
+    text-align: center; font-size: 9px;
+}
+.climate-chat-status {
+    min-height: 0; margin: 0; padding: 0 12px 7px;
+    color: #9b4b20; background: #fff; font-size: 10px;
+}
+.climate-chat-status:empty { display: none; }
+@media (max-width: 550px) {
+    .climate-chat-widget { right: 12px; bottom: 12px; }
+    .climate-chat-launcher { min-height: 49px; padding: 0 15px; }
+    .climate-chat-panel {
+        position: fixed; right: 8px; bottom: 70px;
+        width: calc(100vw - 16px); height: min(650px, calc(100dvh - 90px));
+        min-height: 360px;
+    }
+}

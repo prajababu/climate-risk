@@ -4,10 +4,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
     <title>ClimateRisk AI | Climate Intelligence</title>
 
     <link rel="stylesheet" href="style.css">
-
+<link rel="stylesheet" href="vulnerability.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
@@ -32,13 +33,15 @@
         <div class="menu-label">MAIN MENU</div>
 
         <nav class="navigation">
-            <a href="#" class="nav-link active" data-page="dashboard">▦ Dashboard</a>
-            <a href="#" class="nav-link" data-page="prediction">◈ AI Risk Prediction</a>
-            <a href="#" class="nav-link" data-page="map">⌖ Climate Risk Map</a>
-            <a href="#" class="nav-link" data-page="digital-twin">◇ Digital Twin</a>
-            <a href="#" class="nav-link" data-page="vulnerability">♧ Vulnerability Analysis</a>
-            <a href="#" class="nav-link" data-page="alerts">♢ Alerts & Warnings</a>
-            <a href="#" class="nav-link" data-page="preparedness">✓ Preparedness</a>
+            <a href="#" class="nav-link" data-page="dashboard" data-protected-navigation>▦ Dashboard</a>
+            <a href="#" class="nav-link" data-page="prediction" data-protected-navigation>◈ AI Risk Prediction</a>
+            <a href="#" class="nav-link" data-page="map" data-protected-navigation>⌖ Climate Risk Map</a>
+            <a href="#" class="nav-link" data-page="digital-twin" data-protected-navigation>◇ Digital Twin Simulation</a>
+            <a href="#" class="nav-link" data-page="vulnerability" data-protected-navigation>♧ Vulnerability Analysis</a>
+            <a href="#" class="nav-link" data-page="alerts" data-protected-navigation>♢ Alerts & Warnings</a>
+            <a href="#" class="nav-link" data-page="preparedness" data-protected-navigation>✓ Community Preparedness</a>
+            <a href="#" class="nav-link" id="adminNavLink" data-page="admin-dashboard" hidden>⚙ Admin Dashboard</a>
+            <a href="#" class="nav-link" data-page="account">◉ Account</a>
         </nav>
 
         <div class="sidebar-bottom">
@@ -63,19 +66,19 @@
 
             <div class="top-actions">
                 <button class="icon-button" aria-label="Notifications">♧</button>
-                <div class="profile">
-                    <div class="avatar">P</div>
+                <button class="profile account-shortcut" id="accountShortcut" type="button">
+                    <div class="avatar">C</div>
                     <div>
-                        <strong>Administrator</strong>
-                        <small>Project Admin</small>
+                        <strong id="accountShortcutTitle">Account</strong>
+                        <small id="accountShortcutStatus">Sign in or create an account</small>
                     </div>
-                </div>
+                </button>
             </div>
         </header>
 
 
         <!-- DASHBOARD PAGE -->
-        <section class="page active" id="dashboard">
+        <section class="page" id="dashboard">
 
             <div class="welcome-section">
                 <div>
@@ -136,7 +139,6 @@
                     Choose a city or town on the climate map to request a seven-day analysis.
                 </p>
             </section>
-
 
             <!-- ANALYTICS -->
             <div class="content-grid">
@@ -209,6 +211,71 @@
 
         </section>
 
+
+        <section class="page module-page admin-page" id="admin-dashboard">
+            <div class="admin-heading">
+                <div>
+                    <h1>Admin Dashboard</h1>
+                    <p>Manage user access and review ClimateRisk AI activity.</p>
+                </div>
+                <button type="button" class="account-secondary-button admin-refresh" id="refreshAdminDashboard">Refresh</button>
+            </div>
+
+            <div class="stats-grid admin-stats-grid">
+                <div class="stat-card"><span>Total registered users</span><h2 id="adminTotalUsers">—</h2></div>
+                <div class="stat-card"><span>Pending approval</span><h2 id="adminPendingUsers">—</h2></div>
+                <div class="stat-card"><span>Approved users</span><h2 id="adminApprovedUsers">—</h2></div>
+                <div class="stat-card"><span>Rejected / blocked</span><h2 id="adminRestrictedUsers">—</h2></div>
+            </div>
+
+            <section class="panel admin-system-panel">
+                <div class="panel-header">
+                    <div><h3>System status</h3><p>Backend, API, model health and recent errors</p></div>
+                </div>
+                <div class="admin-system-status">
+                    <span>Backend <strong id="adminBackendStatus">—</strong></span>
+                    <span>API <strong id="adminApiStatus">—</strong></span>
+                    <span>Climate model <strong id="adminModelStatus">—</strong></span>
+                </div>
+                <div id="adminSystemErrors" class="admin-log-list"></div>
+            </section>
+
+            <section class="panel admin-users-panel">
+                <div class="admin-section-heading">
+                    <div><h3>User management</h3><p>Approve, restrict, update permissions or remove an account.</p></div>
+                    <div class="admin-user-filters">
+                        <label class="sr-only" for="adminUserSearch">Search users</label>
+                        <input id="adminUserSearch" type="search" placeholder="Search name, email or phone">
+                        <label class="sr-only" for="adminUserStatus">Filter by status</label>
+                        <select id="adminUserStatus">
+                            <option value="">All statuses</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                            <option value="blocked">Blocked</option>
+                        </select>
+                    </div>
+                </div>
+                <p id="adminUsersStatus" class="admin-feedback" role="status" aria-live="polite"></p>
+                <div class="admin-table-wrap">
+                    <table class="admin-user-table">
+                        <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Registered</th><th>Status</th><th>Permissions</th><th>Actions</th></tr></thead>
+                        <tbody id="adminUsersBody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <div class="admin-logs-grid">
+                <section class="panel">
+                    <h3>User login history</h3>
+                    <div id="adminLoginHistory" class="admin-log-list"></div>
+                </section>
+                <section class="panel">
+                    <h3>Audit log</h3>
+                    <div id="adminAuditLogs" class="admin-log-list"></div>
+                </section>
+            </div>
+        </section>
 
         <!-- OTHER MODULE PAGES -->
         <section class="page module-page" id="prediction">
@@ -446,30 +513,513 @@
             </section>
         </section>
 
-        <section class="page module-page" id="vulnerability">
-            <h1>Vulnerability Analysis</h1>
-            <p>Identify geographically and socially vulnerable communities.</p>
-            <div class="panel">
-                <h3>Community Risk Analysis</h3>
-                <p>Vulnerability analysis will be integrated here.</p>
-            </div>
-        </section>
+<section class="page module-page" id="vulnerability">
 
-        <section class="page module-page" id="alerts">
-            <h1>Alerts & Warnings</h1>
-            <p>Climate risk alerts and early warning information.</p>
-            <div class="panel">
-                <h3>Climate Alerts</h3>
-                <p>Live alert integration will be developed here.</p>
-            </div>
-        </section>
+    <h1>Vulnerability Analysis</h1>
+    <p>Community exposure, demographic sensitivity and infrastructure assessment.</p>
 
-        <section class="page module-page" id="preparedness">
-            <h1>Community Preparedness</h1>
-            <p>Disaster preparedness and safety recommendations.</p>
-            <div class="panel">
-                <h3>Safety & Preparedness</h3>
-                <p>Community safety resources will be added here.</p>
+    <div class="panel">
+        <div class="panel-header">
+            <div>
+                <h3>Selected Community</h3>
+                <p>Enter verified local demographic and infrastructure data.</p>
+            </div>
+            <span class="vuln-status" id="vulnDataStatus">Awaiting data</span>
+        </div>
+
+        <div class="vuln-grid">
+
+            <div class="vuln-field">
+                <label for="vulnPopulation">Total Population</label>
+                <input id="vulnPopulation" type="number" min="1" placeholder="Enter population">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnChildren">Children (%)</label>
+                <input id="vulnChildren" type="number" min="0" max="100" step="0.1" placeholder="0–100">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnElderly">Elderly Population (%)</label>
+                <input id="vulnElderly" type="number" min="0" max="100" step="0.1" placeholder="0–100">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnHouses">Total Houses</label>
+                <input id="vulnHouses" type="number" min="1" placeholder="Enter houses">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnKutcha">Kutcha Houses</label>
+                <input id="vulnKutcha" type="number" min="0" placeholder="Enter count">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnHospitals">Hospitals / Health Centres</label>
+                <input id="vulnHospitals" type="number" min="0" placeholder="Enter count">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnSchools">Total Schools</label>
+                <input id="vulnSchools" type="number" min="0" placeholder="Enter count">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnExposedSchools">Schools in Hazard Zone</label>
+                <input id="vulnExposedSchools" type="number" min="0" placeholder="Enter count">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnRoads">Total Road Length (km)</label>
+                <input id="vulnRoads" type="number" min="0" step="0.1" placeholder="Enter km">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnExposedRoads">Road Length in Hazard Zone (km)</label>
+                <input id="vulnExposedRoads" type="number" min="0" step="0.1" placeholder="Enter km">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnAffectedPopulation">Population Inside Hazard Zone</label>
+                <input id="vulnAffectedPopulation" type="number" min="0" placeholder="If known">
+            </div>
+
+            <div class="vuln-field">
+                <label for="vulnDataYear">Dataset Year</label>
+                <input id="vulnDataYear" type="number" min="1900" max="2100" placeholder="e.g. 2011">
+            </div>
+
+            <div class="vuln-field vuln-source-field">
+                <label for="vulnDataSource">Data Source</label>
+                <input id="vulnDataSource" type="text" placeholder="e.g. Census of India">
+            </div>
+
+        </div>
+
+        <div class="vuln-actions">
+           <button type="button" id="runCommunityVulnerabilityAnalysis"></button>
+                Run Vulnerability Analysis
+            </button>
+            <button type="button" id="resetVulnerabilityAnalysis" class="vuln-reset">
+                Reset
+            </button>
+        </div>
+
+        <p id="vulnMessage" class="vuln-message" aria-live="polite">
+            Enter verified data to begin the assessment.
+        </p>
+    </div>
+
+    <div class="vuln-results" id="vulnResults" hidden>
+
+        <div class="vuln-metric-grid">
+
+            <div class="panel vuln-metric">
+                <span>Population in Hazard Zone</span>
+                <h2 id="vulnResultPopulation">—</h2>
+            </div>
+
+            <div class="panel vuln-metric">
+                <span>Housing Exposure</span>
+                <h2 id="vulnResultHousing">—</h2>
+            </div>
+
+            <div class="panel vuln-metric">
+                <span>School Exposure</span>
+                <h2 id="vulnResultSchools">—</h2>
+            </div>
+
+            <div class="panel vuln-metric">
+                <span>Road Exposure</span>
+                <h2 id="vulnResultRoads">—</h2>
+            </div>
+
+        </div>
+
+        <div class="panel">
+            <h3>Community Vulnerability Assessment</h3>
+            <h2 id="vulnOverallScore">—</h2>
+            <p id="vulnOverallLevel">—</p>
+            <p class="vuln-disclaimer">
+                Prototype screening index, not a validated disaster probability
+                or an official government vulnerability classification.
+            </p>
+        </div>
+
+        <div class="panel">
+            <h3>Assessment Dimensions</h3>
+            <div id="vulnDimensionResults"></div>
+        </div>
+
+        <div class="panel">
+            <h3>Data Provenance</h3>
+            <p id="vulnProvenance"></p>
+        </div>
+
+    </div>
+
+</section>
+
+
+
+<section class="page module-page" id="alerts">
+
+    <h1>Alerts & Warnings</h1>
+    <p>Weather-based climate risk alerts for the selected location.</p>
+
+<!-- ENHANCED ALERT FEATURES -->
+
+<div class="panel">
+    <h3>7-Day Alert Forecast</h3>
+    <p>Upcoming climate risk estimates for the selected location.</p>
+    <div id="alertForecast">
+        <p>Refresh Climate Alerts to load forecast information.</p>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Official Government Advisories</h3>
+    <div id="officialAdvisories">
+        <p>Official IMD alert integration is not connected yet.</p>
+        <small>AI-generated estimates are not official government warnings.</small>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Hazard-wise Alert Details</h3>
+    <div id="hazardWiseAlerts">
+        <p>Hazard-wise details will appear after climate analysis.</p>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Risk Change Detection</h3>
+    <div id="riskChangeDetection">
+        <p>Previous risk data is not available yet.</p>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Estimated Community Impact</h3>
+    <div id="communityImpact">
+        <p>Community impact information will appear when verified community data is available.</p>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Safe Shelters & Evacuation Planning</h3>
+    <div id="shelterPlanning">
+        <p>Verified shelter information is not available yet.</p>
+    </div>
+</div>
+
+<div class="panel">
+    <h3>Community Incident Reporting</h3>
+    <form id="incidentReportForm">
+        <label for="incidentType">Incident Type</label>
+        <select id="incidentType" required>
+            <option value="">Select incident</option>
+            <option value="Flooding">Flooding</option>
+            <option value="Extreme Heat">Extreme Heat</option>
+            <option value="Cyclone">Cyclone</option>
+            <option value="Road Blockage">Road Blockage</option>
+            <option value="Other">Other</option>
+        </select>
+
+        <label for="incidentDescription">Incident Description</label>
+        <textarea id="incidentDescription"
+            placeholder="Describe the incident and location..."
+            required></textarea>
+
+        <button type="submit" class="primary-btn">
+            Submit Incident Report
+        </button>
+    </form>
+    <div id="incidentReportStatus"></div>
+    <div id="incidentReportHistory"></div>
+</div>
+
+<div class="panel">
+    <h3>Smart Alert Notifications</h3>
+    <button type="button" id="enableAlertNotifications" class="primary-btn">
+        Enable Browser Notifications
+    </button>
+    <div id="notificationStatus">
+        Notifications are currently not enabled.
+    </div>
+    <div id="notificationHistory">
+        <p>No notification history yet.</p>
+    </div>
+</div>
+
+<!-- END ENHANCED ALERT FEATURES -->
+
+    <div class="panel">
+        <h3>Selected Location</h3>
+        <p id="alertLocation">Select a city from Climate Risk Map</p>
+
+        <button id="refreshAlerts" class="primary-btn">
+            Refresh Climate Alerts
+        </button>
+
+        <p id="alertStatus">
+            Click refresh to check the latest risk estimates.
+        </p>
+    </div>
+
+    <div class="panel">
+        <h3>Alert Summary</h3>
+        <div id="alertSummary">
+            No alerts generated yet.
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Climate Risk Alerts</h3>
+        <div id="alertList">
+            <p>Click Refresh Climate Alerts to generate alerts.</p>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Safety Instructions</h3>
+        <div id="alertSafetyMeasures">
+            <p>Safety recommendations will appear here.</p>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Important Notice</h3>
+        <p>
+            These are experimental, forecast-based ML risk estimates.
+            They are not official disaster warnings. Always follow
+            IMD and local government advisories.
+        </p>
+    </div>
+
+</section>
+
+
+
+<section class="page module-page" id="preparedness">
+    <h1>Community Preparedness</h1>
+    <p>Community safety guidance based on climate hazards and forecast risk estimates.</p>
+
+    <div class="panel">
+        <h3>Selected Location</h3>
+        <p id="prepLocation">Select a city from Climate Risk Map</p>
+
+        <button id="refreshPreparedness" class="primary-btn">
+            Analyze Preparedness
+        </button>
+
+        <p id="prepStatus">
+            Click Analyze Preparedness to load safety guidance.
+        </p>
+    </div>
+
+    <div class="panel">
+        <h3>Climate Risk Overview</h3>
+        <div id="prepRiskSummary">
+            Risk information will appear here.
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Flood Safety Guidance</h3>
+        <div id="prepFlood">
+            Select a location to view flood safety instructions.
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Heatwave Safety Guidance</h3>
+        <div id="prepHeat">
+            Select a location to view heatwave safety instructions.
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Cyclone Safety Guidance</h3>
+        <div id="prepCyclone">
+            Select a location to view cyclone safety instructions.
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Emergency Preparedness Checklist</h3>
+        <div id="prepChecklist">
+            <p>Emergency checklist will appear here.</p>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Emergency Notice</h3>
+        <p>
+            These recommendations are general preparedness guidance,
+            not official emergency instructions. Follow IMD, NDMA
+            and local administration advisories.
+        </p>
+    </div>
+</section>
+
+        <section class="page module-page account-page" id="account">
+            <div class="account-heading">
+                <div>
+                    <h1>ClimateRisk AI Account</h1>
+                    <p>Sign in to view and manage your account details.</p>
+                </div>
+                <span class="live-badge">SECURE ACCOUNT</span>
+            </div>
+
+            <div class="account-layout">
+                <section class="panel account-card">
+                    <div class="account-screen" id="pendingScreen" hidden>
+                        <span class="account-state-icon">◷</span>
+                        <h2>Approval pending</h2>
+                        <p class="account-intro">Your account is waiting for Admin approval. You will be able to access the ClimateRisk AI dashboard after your account is approved.</p>
+                        <button type="button" class="account-secondary-button" data-auth-screen="loginScreen">Back to sign in</button>
+                    </div>
+
+                    <div class="account-screen" id="accessDeniedScreen" hidden>
+                        <span class="account-state-icon account-state-denied">!</span>
+                        <h2>Access unavailable</h2>
+                        <p class="account-intro" id="accessDeniedMessage">Your account does not currently have access to ClimateRisk AI.</p>
+                        <button type="button" class="account-secondary-button" data-auth-screen="loginScreen">Back to sign in</button>
+                    </div>
+
+                    <div class="account-screen" id="loginScreen">
+                        <h2>Welcome back</h2>
+                        <p class="account-intro">Sign in with your email address or phone number.</p>
+                        <form id="loginForm" class="account-form" novalidate>
+                            <label for="loginIdentifier">Email address or phone number</label>
+                            <input id="loginIdentifier" name="identifier" type="text" autocomplete="username" maxlength="254" required>
+
+                            <label for="loginPassword">Password</label>
+                            <div class="password-field">
+                                <input id="loginPassword" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+                                <button type="button" class="password-toggle" data-password-toggle="loginPassword">Show</button>
+                            </div>
+
+                            <button type="submit" class="account-primary-button">Sign In</button>
+                        </form>
+                        <div class="account-links">
+                            <button type="button" class="text-button" data-auth-screen="forgotScreen">Forgot Password?</button>
+                            <span>New here?</span>
+                            <button type="button" class="text-button" data-auth-screen="signupScreen">Create Account</button>
+                        </div>
+                    </div>
+
+                    <div class="account-screen" id="signupScreen" hidden>
+                        <h2>Create your account</h2>
+                        <p class="account-intro">Create your account to request Admin approval. Passwords are securely hashed.</p>
+                        <form id="signupForm" class="account-form" novalidate>
+                            <label for="signupFullName">Full Name</label>
+                            <input id="signupFullName" name="full_name" type="text" autocomplete="name" maxlength="120" required>
+
+                            <label for="signupEmail">Email Address</label>
+                            <input id="signupEmail" name="email" type="email" autocomplete="email" maxlength="254" required>
+
+                            <label for="signupPhone">Phone Number</label>
+                            <input id="signupPhone" name="phone" type="tel" autocomplete="tel" maxlength="24" pattern="\+?[0-9\s\-]{10,20}" aria-describedby="phoneHint" required>
+                            <small id="phoneHint" class="field-hint">Use 10–15 digits; a leading + is optional.</small>
+
+                            <label for="signupPassword">Password</label>
+                            <div class="password-field">
+                                <input id="signupPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+                                <button type="button" class="password-toggle" data-password-toggle="signupPassword">Show</button>
+                            </div>
+
+                            <label for="signupConfirmPassword">Confirm Password</label>
+                            <div class="password-field">
+                                <input id="signupConfirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+                                <button type="button" class="password-toggle" data-password-toggle="signupConfirmPassword">Show</button>
+                            </div>
+                            <small class="field-hint">Use 12–128 characters.</small>
+
+                            <button type="submit" class="account-primary-button">Create Account</button>
+                        </form>
+                        <div class="account-links">
+                            <span>Already registered?</span>
+                            <button type="button" class="text-button" data-auth-screen="loginScreen">Sign In</button>
+                        </div>
+                    </div>
+
+                    <div class="account-screen" id="forgotScreen" hidden>
+                        <h2>Reset your password</h2>
+                        <p class="account-intro">Enter the email address linked to your account. Reset instructions are sent only when an email service is configured.</p>
+                        <form id="forgotPasswordForm" class="account-form" novalidate>
+                            <label for="forgotEmail">Email Address</label>
+                            <input id="forgotEmail" name="email" type="email" autocomplete="email" maxlength="254" required>
+                            <button type="submit" class="account-primary-button">Send Reset Link</button>
+                        </form>
+                        <div class="account-links">
+                            <button type="button" class="text-button" data-auth-screen="loginScreen">Back to Sign In</button>
+                        </div>
+                    </div>
+
+                    <div class="account-screen" id="resetScreen" hidden>
+                        <h2>Choose a new password</h2>
+                        <p class="account-intro">Reset links expire after 60 minutes and can only be used once.</p>
+                        <form id="resetPasswordForm" class="account-form" novalidate>
+                            <label for="resetPassword">New Password</label>
+                            <div class="password-field">
+                                <input id="resetPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+                                <button type="button" class="password-toggle" data-password-toggle="resetPassword">Show</button>
+                            </div>
+
+                            <label for="resetConfirmPassword">Confirm New Password</label>
+                            <div class="password-field">
+                                <input id="resetConfirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+                                <button type="button" class="password-toggle" data-password-toggle="resetConfirmPassword">Show</button>
+                            </div>
+                            <button type="submit" class="account-primary-button">Update Password</button>
+                        </form>
+                    </div>
+
+                    <div class="account-screen profile-screen" id="profileScreen" hidden>
+                        <h2>Your Profile</h2>
+                        <p class="account-intro">Update your account details and password.</p>
+                        <div class="profile-details">
+                            <div>
+                                <span>Email</span>
+                                <strong id="profileEmail"></strong>
+                            </div>
+                            <div>
+                                <span>Phone Number</span>
+                                <strong id="profilePhone"></strong>
+                            </div>
+                            <div class="profile-account-details">
+                                <span>Account Details</span>
+                                <strong id="profileFullName"></strong>
+                                <small id="profileCreatedAt"></small>
+                            </div>
+                        </div>
+                        <form id="profileForm" class="account-form" novalidate>
+                            <label for="profileFullNameInput">Full Name</label>
+                            <input id="profileFullNameInput" name="full_name" type="text" autocomplete="name" maxlength="120" required>
+                            <label for="profileEmailInput">Email Address</label>
+                            <input id="profileEmailInput" name="email" type="email" autocomplete="email" maxlength="254" required>
+                            <label for="profilePhoneInput">Phone Number</label>
+                            <input id="profilePhoneInput" name="phone" type="tel" autocomplete="tel" maxlength="24" required>
+                            <label for="profileCurrentPassword">Current Password (required to change password)</label>
+                            <input id="profileCurrentPassword" name="current_password" type="password" autocomplete="current-password" maxlength="128">
+                            <label for="profileNewPassword">New Password</label>
+                            <input id="profileNewPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128">
+                            <label for="profileConfirmPassword">Confirm New Password</label>
+                            <input id="profileConfirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="128">
+                            <button type="submit" class="account-primary-button">Save Profile</button>
+                        </form>
+                        <button type="button" id="logoutButton" class="account-secondary-button">Sign Out</button>
+                    </div>
+
+                    <p class="account-status" id="accountStatus" role="status" aria-live="polite"></p>
+                </section>
+                <aside class="account-aside">
+                    <span class="account-aside-icon">◈</span>
+                    <h2>Climate intelligence, built around your community.</h2>
+                    <p>Your account details are stored securely in the local SQLite database. Climate prediction and preparedness modules remain available in the navigation.</p>
+                </aside>
             </div>
         </section>
 
@@ -481,8 +1031,72 @@
     </main>
 
 </div>
+
+<!-- ClimateRisk AI advanced assistant -->
+<div class="climate-chat-widget" id="climateChatWidget">
+    <button type="button" class="climate-chat-launcher" id="climateChatLauncher"
+        aria-label="Open ClimateRisk AI Assistant" aria-expanded="false"
+        aria-controls="climateChatPanel">
+        <span class="climate-chat-launcher-icon" aria-hidden="true">✦</span>
+        <span class="climate-chat-launcher-label">Ask Climate AI</span>
+    </button>
+
+    <section class="climate-chat-panel" id="climateChatPanel"
+        role="dialog" aria-label="ClimateRisk AI Assistant" aria-modal="false" hidden>
+        <header class="climate-chat-header">
+            <div class="climate-chat-brand">
+                <span class="climate-chat-avatar" aria-hidden="true">✦</span>
+                <div>
+                    <strong>ClimateRisk AI Assistant</strong>
+                    <small><span class="climate-chat-online-dot"></span> Climate intelligence support</small>
+                </div>
+            </div>
+            <div class="climate-chat-header-actions">
+                <button type="button" id="climateChatNew" title="Start a new chat" aria-label="Start a new chat">↻</button>
+                <button type="button" id="climateChatClose" title="Close chat" aria-label="Close chat">×</button>
+            </div>
+        </header>
+
+        <div class="climate-chat-context" id="climateChatContext">
+            Answers can use the selected location and data currently loaded in ClimateRisk AI.
+        </div>
+
+        <div class="climate-chat-messages" id="climateChatMessages"
+            role="log" aria-live="polite" aria-relevant="additions">
+            <div class="climate-chat-message assistant">
+                <div class="climate-chat-message-bubble">
+                    Hi! I’m your ClimateRisk AI assistant. Ask me about weather forecasts,
+                    flood and heatwave model scores, vulnerability results, alerts, or
+                    community preparedness. Select a city and load its analysis for
+                    location-specific answers.
+                </div>
+            </div>
+        </div>
+
+        <div class="climate-chat-suggestions" id="climateChatSuggestions">
+            <button type="button" data-chat-prompt="Explain the current climate risk for my selected location.">Explain my risk</button>
+            <button type="button" data-chat-prompt="Explain the 7-day weather forecast for my selected location.">7-day forecast</button>
+            <button type="button" data-chat-prompt="What should my community prepare for?">Preparedness tips</button>
+        </div>
+
+        <form class="climate-chat-composer" id="climateChatForm">
+            <label class="sr-only" for="climateChatInput">Ask ClimateRisk AI</label>
+            <textarea id="climateChatInput" rows="1" maxlength="1500"
+                placeholder="Ask about climate risks..." required></textarea>
+            <button type="submit" id="climateChatSend" aria-label="Send message">
+                <span aria-hidden="true">➤</span>
+            </button>
+        </form>
+        <div class="climate-chat-footer">
+            AI-generated guidance may be inaccurate. It is not an official warning.
+        </div>
+        <p class="climate-chat-status" id="climateChatStatus" role="status" aria-live="polite"></p>
+    </section>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="script.js"></script>
-
+<script src="vulnerability.js"></script>
+<script src="alerts-enhanced.js"></script>
 </body>
 </html>

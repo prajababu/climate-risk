@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
@@ -34,6 +35,8 @@ EXPECTED_CSV_FIELDS = {
 }
 EXPECTED_PAGES = {
     "dashboard",
+    "account",
+    "admin-dashboard",
     "prediction",
     "map",
     "digital-twin",
@@ -74,8 +77,10 @@ class ProjectHTMLParser(HTMLParser):
 def check_python_syntax():
     source_files = [
         BACKEND_DIR / "app.py",
+        BACKEND_DIR / "auth.py",
         BACKEND_DIR / "train_model.py",
         Path(__file__).resolve(),
+        BACKEND_DIR / "test_auth.py",
     ]
     for path in source_files:
         try:
@@ -194,6 +199,19 @@ def check_html():
         if target not in parser.page_ids
     )
     passed = not duplicate_ids and not missing_pages and not invalid_targets
+    required_auth_elements = {
+        "loginScreen",
+        "signupScreen",
+        "pendingScreen",
+        "accessDeniedScreen",
+        "profileScreen",
+        "adminUsersBody",
+    }
+    missing_auth_elements = sorted(
+        element for element in required_auth_elements
+        if 'id="{}"'.format(element) not in source
+    )
+    passed = passed and not missing_auth_elements
     report(
         passed,
         "Frontend HTML and navigation",
@@ -201,7 +219,10 @@ def check_html():
             len(parser.page_ids),
             len(parser.navigation_targets),
             "; problems: {}".format(
-                ", ".join(duplicate_ids + missing_pages + invalid_targets)
+                ", ".join(
+                    duplicate_ids + missing_pages + invalid_targets +
+                    missing_auth_elements
+                )
             ) if not passed else "",
         ),
     )
@@ -227,6 +248,22 @@ def check_javascript():
     )
 
 
+def check_authentication_tests():
+    test_path = BACKEND_DIR / "test_auth.py"
+    result = subprocess.Popen(
+        [sys.executable, str(test_path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    output, _ = result.communicate()
+    details = output.decode("utf-8", "replace").strip()
+    report(
+        result.returncode == 0,
+        "Authentication flow tests",
+        details or "backend/test_auth.py",
+    )
+
+
 def forecast_fixture():
     weather = []
     for day in range(1, 8):
@@ -244,10 +281,65 @@ def forecast_fixture():
 def check_backend():
     sys.path.insert(0, str(BACKEND_DIR))
     try:
+        import auth as auth_module
+        test_database = tempfile.TemporaryDirectory()
+        auth_module.DB_PATH = Path(test_database.name) / "health_check_users.db"
         import app as climate_app
     except ImportError as error:
         report(False, "Backend import", str(error))
         return
+
+    client = climate_app.app.test_client()
+    health_user = {
+        "full_name": "Health Check User",
+        "email": "health-check@example.test",
+        "phone": "+14155550111",
+        "password": "HealthCheckSecurePassword123",
+    }
+    registered, registration_message = auth_module.register_user(
+        health_user["full_name"],
+        health_user["email"],
+        health_user["phone"],
+        health_user["password"],
+        health_user["password"],
+    )
+    if registered:
+        with auth_module.get_connection() as conn:
+            conn.execute(
+                "UPDATE users SET status = 'approved' WHERE email = ?",
+                (health_user["email"],),
+            )
+        csrf = client.get("/api/auth/csrf").get_json()["csrf_token"]
+        login_response = client.post(
+            "/api/auth/login",
+            json={
+                "identifier": health_user["email"],
+                "password": health_user["password"],
+            },
+            headers={"X-CSRF-Token": csrf},
+        )
+        logged_in = login_response.status_code == 200
+        csrf = (
+            login_response.get_json().get("csrf_token", csrf)
+            if logged_in else csrf
+        )
+    else:
+        logged_in = False
+        csrf = ""
+    report(
+        registered and logged_in,
+        "Protected API test account",
+        registration_message if not registered else
+        "Approved test user signed in through the session API",
+    )
+    if not logged_in:
+        return
+
+    def protected_headers(feature):
+        headers = {"X-CSRF-Token": csrf}
+        if feature:
+            headers["X-ClimateRisk-Feature"] = feature
+        return headers
 
     model_ready = climate_app.load_model()
     report(
@@ -256,8 +348,6 @@ def check_backend():
         "Existing models loaded; no training was run" if model_ready
         else climate_app.model_load_error,
     )
-    client = climate_app.app.test_client()
-
     health_response = client.get("/api/health")
     health_body = health_response.get_json(silent=True) or {}
     report(
@@ -287,6 +377,7 @@ def check_backend():
             missing_model_api_response = client.post(
                 "/api/climate-risk",
                 json={},
+                headers=protected_headers("risk-prediction"),
             )
         missing_model_body = (
             missing_model_response.get_json(silent=True) or {}
@@ -324,6 +415,7 @@ def check_backend():
         "/api/climate-risk",
         data="not JSON",
         content_type="text/plain",
+        headers=protected_headers("risk-prediction"),
     )
     invalid_body = invalid_response.get_json(silent=True) or {}
     report(
@@ -349,6 +441,7 @@ def check_backend():
             prediction_response = client.post(
                 "/api/climate-risk",
                 json=payload,
+                headers=protected_headers("risk-prediction"),
             )
         prediction = prediction_response.get_json(silent=True) or {}
         prediction_valid = (
@@ -393,6 +486,7 @@ def check_backend():
     twin_response = client.post(
         "/api/digital-twin/simulate",
         json=twin_payload,
+        headers=protected_headers("digital-twin"),
     )
     twin = twin_response.get_json(silent=True) or {}
     twin_valid = (
@@ -418,6 +512,8 @@ def main():
 
     for relative_path in (
         "backend/app.py",
+        "backend/auth.py",
+        "backend/test_auth.py",
         "backend/train_model.py",
         "backend/requirements.txt",
         "frontend/index.html",
@@ -449,6 +545,7 @@ def main():
 
     if packages_ready:
         check_backend()
+        check_authentication_tests()
     else:
         print("[NOT TESTED] Backend/API checks: required dependencies are unavailable")
 

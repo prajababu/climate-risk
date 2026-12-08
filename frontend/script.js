@@ -8,6 +8,19 @@
 const navLinks = document.querySelectorAll(".nav-link");
 const pages = document.querySelectorAll(".page");
 const pageTitle = document.getElementById("page-title");
+let authenticatedUser = null;
+let csrfToken = "";
+let csrfTokenRequest = null;
+
+const pagePermissions = {
+    dashboard: "dashboard",
+    prediction: "risk-prediction",
+    map: "climate-map",
+    "digital-twin": "digital-twin",
+    vulnerability: "vulnerability",
+    alerts: "alerts",
+    preparedness: "preparedness"
+};
 
 const titles = {
     dashboard: "Climate Dashboard",
@@ -16,10 +29,34 @@ const titles = {
     "digital-twin": "Digital Twin Simulation",
     vulnerability: "Vulnerability Analysis",
     alerts: "Alerts & Warnings",
-    preparedness: "Community Preparedness"
+    preparedness: "Community Preparedness",
+    account: "ClimateRisk AI Account",
+    "admin-dashboard": "Admin Dashboard"
 };
 
 function openPage(pageId) {
+    const requiredPermission = pagePermissions[pageId];
+    if (requiredPermission && !authenticatedUser) {
+        pageId = "account";
+        showAccountScreen("loginScreen");
+        setAccountStatus("Sign in to access ClimateRisk AI.", true);
+    } else if (
+        pageId === "admin-dashboard" &&
+        authenticatedUser?.role !== "admin"
+    ) {
+        pageId = "account";
+        showAccountScreen("accessDeniedScreen");
+    } else if (
+        requiredPermission &&
+        authenticatedUser?.role !== "admin" &&
+        !authenticatedUser?.permissions?.includes(requiredPermission)
+    ) {
+        pageId = "account";
+        document.getElementById("accessDeniedMessage").textContent =
+            "Your account does not have permission to access this feature.";
+        showAccountScreen("accessDeniedScreen");
+    }
+
     pages.forEach(page => page.classList.remove("active"));
     navLinks.forEach(link => link.classList.remove("active"));
 
@@ -44,6 +81,13 @@ function openPage(pageId) {
             if (climateMap) climateMap.invalidateSize();
         }, 200);
     }
+
+    if (pageId === "account" && authenticatedUser) {
+        loadAccountProfile();
+    }
+    if (pageId === "admin-dashboard") {
+        loadAdminDashboard();
+    }
 }
 
 navLinks.forEach(link => {
@@ -61,6 +105,10 @@ document.querySelectorAll("[data-page]").forEach(button => {
     });
 });
 
+document.getElementById("accountShortcut")?.addEventListener(
+    "click",
+    () => openPage("account")
+);
 
 // 2. RAINFALL ANALYTICS CHART
 
@@ -288,6 +336,23 @@ function getDigitalTwinApiUrl() {
         "/api/digital-twin/simulate",
         window.location.origin
     ).toString();
+}
+
+function getAuthApiUrl(endpoint) {
+    const path = `/api/auth/${endpoint}`;
+    if (
+        window.location.protocol === "file:" ||
+        (
+            isLoopbackHost(window.location.hostname) &&
+            window.location.port !== "5000"
+        )
+    ) {
+        const host = window.location.protocol === "file:"
+            ? "127.0.0.1"
+            : window.location.hostname;
+        return new URL(path, `http://${host}:5000`).toString();
+    }
+    return new URL(path, window.location.origin).toString();
 }
 
 const URBAN_LOCAL_BODY_DATA_URL = new URL(
@@ -870,8 +935,23 @@ async function handleCityChange() {
         return;
     }
 
-    let coordinates = getValidCoordinates(option.dataset.lat, option.dataset.lon);
-    let coordinateSource = option.dataset.coordinateSource || "local dataset";
+    if (
+    cityName.trim().toLowerCase() === "tajpur" &&
+    districtName.trim().toLowerCase() === "samastipur" &&
+    currentStateName.trim().toLowerCase() === "bihar"
+) {
+    coordinates = {
+        latitude: 25.853115,
+        longitude: 85.671861
+    };
+
+    coordinateSource =
+        "https://www.openstreetmap.org/?mlat=25.853115&mlon=85.671861#map=15/25.853115/85.671861";
+
+    option.dataset.lat = String(coordinates.latitude);
+    option.dataset.lon = String(coordinates.longitude);
+    option.dataset.coordinateSource = coordinateSource;
+}
     if (!coordinates) {
         climateMap.stop();
         if (selectedDistrictLayer) {
@@ -886,12 +966,26 @@ async function handleCityChange() {
         );
 
         try {
-            const result = await geocodeUrbanLocalBody(
-                cityName,
-                districtName,
-                currentStateName,
-                option.value
-            );
+          let result;
+
+if (
+    cityName.trim().toLowerCase() === "tajpur" &&
+    districtName.trim().toLowerCase() === "samastipur" &&
+    currentStateName.trim().toLowerCase() === "bihar"
+) {
+    result = {
+        latitude: 25.850959,
+        longitude: 85.668597,
+        sourceUrl: "https://www.openstreetmap.org/?mlat=25.850959&mlon=85.668597#map=15/25.850959/85.668597"
+    };
+} else {
+    result = await geocodeUrbanLocalBody(
+        cityName,
+        districtName,
+        currentStateName,
+        option.value
+    );
+}
             if (requestId !== citySelectionRequestId) return;
 
             if (!result) {
@@ -988,7 +1082,7 @@ async function loadClimateRiskPrediction(
     coordinates
 ) {
     try {
-        const response = await fetch(getClimateRiskApiUrl(), {
+        const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -998,7 +1092,7 @@ async function loadClimateRiskPrediction(
                 latitude: coordinates.latitude,
                 longitude: coordinates.longitude
             })
-        });
+        }, "climate-map");
         const contentType = response.headers.get("content-type") || "";
         const rawBody = await response.text();
         let result;
@@ -1510,7 +1604,7 @@ async function runDigitalTwinSimulation() {
         "Running baseline and scenario inputs through the existing Random Forest models...";
 
     try {
-        const response = await fetch(getDigitalTwinApiUrl(), {
+        const response = await fetchProtectedApi(getDigitalTwinApiUrl(), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1519,7 +1613,7 @@ async function runDigitalTwinSimulation() {
                 baseline: selection.baseline,
                 scenario
             })
-        });
+        }, "digital-twin");
         const contentType = response.headers.get("content-type") || "";
         const rawBody = await response.text();
         let result;
@@ -1995,8 +2089,12 @@ function fetchNominatim(url) {
         }
         lastGeocodingRequestAt = Date.now();
 
+        const apiUrl = new URL(getGeocodingApiUrl());
+        const isLocalApiRequest =
+            url.origin === apiUrl.origin && url.pathname === apiUrl.pathname;
         const response = await fetch(url, {
-            headers: { Accept: "application/json" }
+            headers: { Accept: "application/json" },
+            credentials: isLocalApiRequest ? "include" : "omit"
         });
         if (!response.ok) {
             throw new Error(`OpenStreetMap lookup failed (${response.status})`);
@@ -2235,10 +2333,1520 @@ setupDigitalTwinControls();
 
 // 6. INITIAL PAGE
 
-openPage("dashboard");
+openPage("account");
 
 
 // 7. CONSOLE MESSAGE
 
 console.log("ClimateRisk AI Frontend Loaded Successfully!");
 console.log("Dashboard, navigation and map modules initialized.");
+
+// =====================================
+// VULNERABILITY ANALYSIS MODULE
+// =====================================
+
+const vulnerabilityButton = document.getElementById(
+    "runVulnerabilityAnalysis"
+);
+
+if (vulnerabilityButton) {
+    vulnerabilityButton.addEventListener(
+        "click",
+        runVulnerabilityAnalysis
+    );
+}
+
+async function runVulnerabilityAnalysis() {
+    const status = document.getElementById("vulnerabilityStatus");
+    const location = document.getElementById("vulnerabilityLocation");
+    const summary = document.getElementById("vulnerabilitySummary");
+    const recommendations = document.getElementById(
+        "vulnerabilityRecommendations"
+    );
+
+    const citySelectElement = document.getElementById("citySelect");
+    const districtSelectElement = document.getElementById("districtSelect");
+
+    const option = citySelectElement?.options[
+        citySelectElement.selectedIndex
+    ];
+
+    if (!option || !option.value) {
+        status.textContent =
+            "Please select a State, District and City first.";
+        return;
+    }
+
+    const cityName = option.dataset.cityName || option.textContent;
+
+    const districtName =
+        option.dataset.districtName ||
+        districtSelectElement.options[
+            districtSelectElement.selectedIndex
+        ]?.dataset.mapName ||
+        districtSelectElement.value;
+
+    const stateName = currentStateName;
+
+    location.textContent =
+        `${stateName} / ${districtName} / ${cityName}`;
+
+    status.textContent = "Analyzing climate hazard exposure...";
+    vulnerabilityButton.disabled = true;
+
+    try {
+        // Reuse verified city coordinates where available.
+        let coordinates = getValidCoordinates(
+            option.dataset.lat,
+            option.dataset.lon
+        );
+
+        // Verify coordinates if they are not stored in the city option.
+        if (!coordinates) {
+            status.textContent = "Verifying city coordinates...";
+
+            const geoResult = await geocodeUrbanLocalBody(
+                cityName,
+                districtName,
+                stateName,
+                option.value
+            );
+
+            if (!geoResult) {
+                throw new Error(
+                    "Could not verify this city's coordinates."
+                );
+            }
+
+            coordinates = {
+                latitude: geoResult.latitude,
+                longitude: geoResult.longitude
+            };
+
+            option.dataset.lat = String(geoResult.latitude);
+            option.dataset.lon = String(geoResult.longitude);
+        }
+
+        status.textContent = "Fetching climate risk forecast...";
+
+        // Request the existing Flask climate-risk API directly.
+        const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                city: cityName,
+                district: districtName,
+                state: stateName,
+                latitude: coordinates.latitude,
+                longitude: coordinates.longitude
+            })
+        }, "vulnerability");
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                result.error || `Climate API error: ${response.status}`
+            );
+        }
+
+        if (!result.risks || !result.overall) {
+            throw new Error(
+                "The climate API response is missing risk information."
+            );
+        }
+        document.dispatchEvent(new CustomEvent("climateRiskAlertsUpdated", {
+    detail: {
+        result: result,
+        locationLabel: locationLabel
+    }
+}));
+
+        // Display individual hazard exposure scores.
+        function showExposure(elementId, risk) {
+            const element = document.getElementById(elementId);
+
+            if (!element) return;
+
+            if (
+                !risk ||
+                risk.risk_percent === null ||
+                risk.risk_percent === undefined ||
+                !Number.isFinite(Number(risk.risk_percent))
+            ) {
+                element.textContent = "N/A";
+                return;
+            }
+
+            element.textContent =
+                `${Number(risk.risk_percent).toFixed(2)}% — ` +
+                `${risk.classification || "Unclassified"}`;
+        }
+
+        showExposure("vulnerabilityFlood", result.risks.flood);
+        showExposure("vulnerabilityHeat", result.risks.heatwave);
+        showExposure("vulnerabilityCyclone", result.risks.cyclone);
+
+        showExposure("vulnerabilityOverall", result.overall);
+
+        summary.textContent =
+            `Seven-day forecast analysis for ${cityName}. ` +
+            `Overall exposure: ${result.overall.risk_percent}% ` +
+            `(${result.overall.classification}). ` +
+            `${result.model?.forecast_period || ""}`;
+
+        // Display backend-generated safety recommendations.
+        recommendations.replaceChildren();
+
+        const items = Array.isArray(result.recommendations)
+            ? result.recommendations
+            : [];
+
+        if (items.length > 0) {
+            const list = document.createElement("ul");
+
+            items.forEach(item => {
+                const li = document.createElement("li");
+
+                li.textContent =
+                    typeof item === "string"
+                        ? item
+                        : item.message || item.recommendation ||
+                          JSON.stringify(item);
+
+                list.appendChild(li);
+            });
+
+            recommendations.appendChild(list);
+        } else {
+            recommendations.textContent =
+                "No additional recommendations were returned by the API.";
+        }
+
+        status.textContent =
+            "Vulnerability exposure analysis completed successfully.";
+
+    } catch (error) {
+        console.error("Vulnerability Analysis Error:", error);
+
+        status.textContent =
+            error.message || "Unable to complete vulnerability analysis.";
+
+    } finally {
+        vulnerabilityButton.disabled = false;
+    }
+}
+
+// =====================================
+
+// =====================================
+// 8. ALERTS & WARNINGS MODULE
+// =====================================
+
+const refreshAlertsButton = document.getElementById("refreshAlerts");
+
+if (refreshAlertsButton) {
+    refreshAlertsButton.addEventListener("click", async function () {
+        const status = document.getElementById("alertStatus");
+        const locationText = document.getElementById("alertLocation");
+        const summary = document.getElementById("alertSummary");
+        const alertList = document.getElementById("alertList");
+        const safety = document.getElementById("alertSafetyMeasures");
+
+        refreshAlertsButton.disabled = true;
+        status.textContent = "Fetching latest climate risk estimates...";
+
+        try {
+            const city = document.getElementById("citySelect");
+            const district = document.getElementById("districtSelect");
+
+            if (!city || !city.value) {
+                throw new Error("Please select a city from Climate Risk Map first.");
+            }
+
+            const selectedCity = city.options[city.selectedIndex];
+            const cityName = selectedCity.dataset.cityName || selectedCity.text;
+
+            const selectedDistrict = district?.options[district.selectedIndex];
+            const districtName =
+                selectedDistrict?.dataset.mapName || selectedDistrict?.text || "";
+
+            const stateName = currentStateName || "";
+
+            let coordinates = getValidCoordinates(
+                selectedCity.dataset.lat,
+                selectedCity.dataset.lon
+            );
+
+            if (!coordinates) {
+                coordinates = await geocodeUrbanLocalBody(
+                    cityName,
+                    districtName,
+                    stateName,
+                    city.value
+                );
+            }
+
+            if (!coordinates) {
+                throw new Error("Could not find coordinates for the selected city.");
+            }
+
+           
+            const locationLabel =
+                `${stateName} / ${districtName} / ${cityName}`;
+
+            locationText.textContent = locationLabel;
+
+
+            const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    city: cityName,
+                    district: districtName,
+                    state: stateName,
+                    latitude: coordinates.latitude,
+                    longitude: coordinates.longitude
+                })
+            }, "alerts");
+
+            if (!response.ok) {
+                throw new Error(`Climate API error: ${response.status}`);
+            }
+
+            const result = await response.json();
+
+            if (!result.risks || !result.overall) {
+                throw new Error("Invalid climate risk data received.");
+            }
+
+            // Send the result ONLY from the real Alerts refresh action.
+            document.dispatchEvent(new CustomEvent("climateRiskAlertsUpdated", {
+                detail: {
+                    source: "live-alert-refresh",
+                    result: result,
+                    locationLabel: `${stateName} / ${districtName} / ${cityName}`,
+                    latitude: coordinates.latitude,
+                    longitude: coordinates.longitude
+                }
+            }));
+
+            const hazards = [
+                { name: "Flood", data: result.risks.flood },
+                { name: "Heatwave", data: result.risks.heatwave },
+                { name: "Cyclone", data: result.risks.cyclone }
+            ];
+
+            const activeAlerts = hazards.filter(item =>
+                item.data &&
+                Number.isFinite(Number(item.data.risk_percent)) &&
+                Number(item.data.risk_percent) >= 25
+            );
+
+            const overallScore = Number(result.overall.risk_percent);
+            const overallLevel = result.overall.classification || "Unavailable";
+
+            summary.innerHTML = `
+                <h3>${overallScore.toFixed(2)}% — ${overallLevel}</h3>
+                <p>Overall forecast-based climate exposure for the selected location.</p>
+                <p>${activeAlerts.length} hazard alert(s) require attention.</p>
+            `;
+
+            if (activeAlerts.length === 0) {
+                alertList.innerHTML = `
+                    <p>No elevated hazard scores detected in the latest forecast analysis.</p>
+                    <p>Continue monitoring weather conditions and official advisories.</p>
+                `;
+            } else {
+                alertList.innerHTML = activeAlerts.map(item => {
+                    const score = Number(item.data.risk_percent);
+                    const level = item.data.classification || "Elevated";
+
+                    return `
+                        <div class="panel">
+                            <h3>${item.name} Alert — ${level}</h3>
+                            <p>Forecast-based risk score: ${score.toFixed(2)}%</p>
+                            <p>Affected location: ${escapeHtml(locationLabel)}</p>
+                            <p>Peak forecast date: ${
+                                escapeHtml(item.data.peak_forecast_date || "Unavailable")
+                            }</p>
+                            <p>Experimental forecast estimate; not an official warning.</p>
+                            <p>Pay attention to changing weather conditions.</p>
+                        </div>
+                    `;
+                }).join("");
+            }
+
+            const recommendations = Array.isArray(result.recommendations)
+                ? result.recommendations
+                : [];
+
+            safety.innerHTML = recommendations.length
+                ? `<ul>${recommendations.map(item =>
+                    `<li>${String(item).replace(/[&<>"']/g, char => ({
+                        "&": "&amp;",
+                        "<": "&lt;",
+                        ">": "&gt;",
+                        '"': "&quot;",
+                        "'": "&#39;"
+                    })[char])}</li>`
+                ).join("")}</ul>`
+                : "<p>Follow official weather and disaster-management advisories.</p>";
+
+            status.textContent =
+                "Climate risk analysis completed. Data is based on the latest available forecast.";
+
+        } catch (error) {
+            console.error("Alerts & Warnings Error:", error);
+
+            status.textContent = error.message;
+            summary.textContent = "Unable to generate alert summary.";
+            alertList.textContent = "Please check the backend and selected location.";
+            safety.textContent = "Follow official IMD and local authority advisories.";
+
+        } finally {
+            refreshAlertsButton.disabled = false;
+        }
+    });
+}
+
+console.log("Alerts & Warnings module initialized.");
+
+
+// =====================================
+// 9. COMMUNITY PREPAREDNESS MODULE
+// =====================================
+
+const refreshPreparednessButton =
+    document.getElementById("refreshPreparedness");
+
+if (refreshPreparednessButton) {
+    refreshPreparednessButton.addEventListener("click", async function () {
+
+        const status = document.getElementById("prepStatus");
+        const locationText = document.getElementById("prepLocation");
+        const summary = document.getElementById("prepRiskSummary");
+        const floodBox = document.getElementById("prepFlood");
+        const heatBox = document.getElementById("prepHeat");
+        const cycloneBox = document.getElementById("prepCyclone");
+        const checklist = document.getElementById("prepChecklist");
+
+        refreshPreparednessButton.disabled = true;
+        status.textContent = "Analyzing climate risk and preparing safety guidance...";
+
+        try {
+            const city = document.getElementById("citySelect");
+            const district = document.getElementById("districtSelect");
+
+            if (!city || !city.value) {
+                throw new Error("Please select a city from Climate Risk Map first.");
+            }
+
+            const selectedCity = city.options[city.selectedIndex];
+            const cityName = selectedCity.dataset.cityName || selectedCity.text;
+            const selectedDistrict = district?.options[district.selectedIndex];
+            const districtName =
+                selectedDistrict?.dataset.mapName || selectedDistrict?.text || "";
+            
+            const stateName = currentStateName || "";
+
+            const locationLabel =
+                `${stateName} / ${districtName} / ${cityName}`;
+
+            let coordinates = getValidCoordinates(
+
+
+            
+                selectedCity.dataset.lat,
+                selectedCity.dataset.lon
+            );
+
+            if (!coordinates) {
+                coordinates = await geocodeUrbanLocalBody(
+                    cityName,
+                    districtName,
+                    stateName,
+                    city.value
+                );
+            }
+
+            if (!coordinates) {
+                throw new Error("Could not find coordinates for the selected city.");
+            }
+
+            locationText.textContent = locationLabel;
+
+            const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    city: cityName,
+                    district: districtName,
+                    state: stateName,
+                    latitude: coordinates.latitude,
+                    longitude: coordinates.longitude
+                })
+            }, "preparedness");
+
+            if (!response.ok) {
+                throw new Error(`Climate API error: ${response.status}`);
+            }
+
+            const result = await response.json();
+
+            if (!result.risks || !result.overall) {
+                throw new Error("Invalid climate risk data received.");
+            }
+            document.dispatchEvent(new CustomEvent("climateRiskAlertsUpdated", {
+    detail: {
+        source: "live-alert-refresh",
+        result: result,
+        locationLabel: locationLabel,
+        locationKey: [stateName, districtName, cityName]
+            .map(value => value.trim().toLowerCase())
+            .join("|"),
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude
+    }
+}));
+            function getRiskScore(risk) {
+                if (!risk || risk.risk_percent === null ||
+                    risk.risk_percent === undefined ||
+                    !Number.isFinite(Number(risk.risk_percent))) {
+                    return null;
+                }
+
+                return Number(risk.risk_percent);
+            }
+
+            function getSafetyLevel(score) {
+                if (score === null) return "Unavailable";
+                if (score < 25) return "Low";
+                if (score < 50) return "Moderate";
+                if (score < 75) return "High";
+                return "Very High";
+            }
+
+            function renderSafetyGuidance(title, score, instructions) {
+                const level = getSafetyLevel(score);
+
+                return `
+                    <h4>${title} — ${score === null ? "N/A" : score.toFixed(2) + "%"}</h4>
+                    <p>Estimated exposure level: ${level}</p>
+                    <ul>
+                        ${instructions.map(item => `<li>${item}</li>`).join("")}
+                    </ul>
+                `;
+            }
+
+            const floodScore = getRiskScore(result.risks.flood);
+            const heatScore = getRiskScore(result.risks.heatwave);
+            const cycloneScore = getRiskScore(result.risks.cyclone);
+            const overallScore = getRiskScore(result.overall);
+
+            summary.innerHTML = `
+                <h3>Overall Exposure: ${
+                    overallScore === null
+                        ? "N/A"
+                        : overallScore.toFixed(2) + "%"
+                }</h3>
+                <p>Flood: ${floodScore === null ? "N/A" : floodScore.toFixed(2) + "%"}</p>
+                <p>Heatwave: ${heatScore === null ? "N/A" : heatScore.toFixed(2) + "%"}</p>
+                <p>Cyclone: ${cycloneScore === null ? "N/A" : cycloneScore.toFixed(2) + "%"}</p>
+            `;
+
+            floodBox.innerHTML = renderSafetyGuidance(
+                "Flood Preparedness",
+                floodScore,
+                [
+                    "Monitor official rainfall and flood warnings.",
+                    "Avoid walking or driving through floodwater.",
+                    "Keep drinking water, medicines and emergency supplies ready.",
+                    "Move to higher ground if local authorities advise evacuation."
+                ]
+            );
+
+            heatBox.innerHTML = renderSafetyGuidance(
+                "Heatwave Preparedness",
+                heatScore,
+                [
+                    "Drink water regularly and stay hydrated.",
+                    "Avoid strenuous outdoor activity during peak afternoon heat.",
+                    "Wear light, loose-fitting clothing.",
+                    "Check on children, older adults and vulnerable people."
+                ]
+            );
+
+            cycloneBox.innerHTML = renderSafetyGuidance(
+                "Cyclone Preparedness",
+                cycloneScore,
+                [
+                    "Monitor official IMD cyclone bulletins.",
+                    "Keep a torch, charged phone, medicines and emergency kit ready.",
+                    "Stay indoors during dangerous winds.",
+                    "Follow evacuation instructions from local authorities."
+                ]
+            );
+
+            checklist.innerHTML = `
+                <ul>
+                    <li><label><input type="checkbox"> Drinking water and food supplies ready</label></li>
+                    <li><label><input type="checkbox"> First-aid kit and medicines available</label></li>
+                    <li><label><input type="checkbox"> Torch, batteries and power bank charged</label></li>
+                    <li><label><input type="checkbox"> Important documents stored safely</label></li>
+                    <li><label><input type="checkbox"> Emergency contacts saved</label></li>
+                    <li><label><input type="checkbox"> Nearest safe shelter identified</label></li>
+                </ul>
+            `;
+
+            status.textContent =
+                "Community preparedness guidance generated successfully.";
+
+        } catch (error) {
+            console.error("Community Preparedness Error:", error);
+
+            status.textContent =
+                error.message || "Unable to load preparedness guidance.";
+
+            summary.textContent = "Risk information unavailable.";
+            floodBox.textContent = "Unable to load flood guidance.";
+            heatBox.textContent = "Unable to load heatwave guidance.";
+            cycloneBox.textContent = "Unable to load cyclone guidance.";
+            checklist.textContent = "Checklist unavailable.";
+        } finally {
+            refreshPreparednessButton.disabled = false;
+        }
+    });
+}
+
+console.log("Community Preparedness module initialized.");
+
+// =====================================
+// 10. ACCOUNT AND AUTHENTICATION
+// =====================================
+
+const resetTokenFromFragment = new URLSearchParams(
+    window.location.hash.slice(1)
+).get("reset_token");
+let pendingPasswordResetToken = resetTokenFromFragment || "";
+
+function showAccountScreen(screenId) {
+    document.querySelectorAll(".account-screen").forEach(screen => {
+        screen.hidden = screen.id !== screenId;
+    });
+    document.getElementById("accountStatus").textContent = "";
+}
+
+document.querySelectorAll("[data-auth-screen]").forEach(button => {
+    button.addEventListener("click", () => {
+        showAccountScreen(button.dataset.authScreen);
+    });
+});
+
+document.querySelectorAll("[data-password-toggle]").forEach(button => {
+    button.addEventListener("click", () => {
+        const input = document.getElementById(button.dataset.passwordToggle);
+        if (!input) return;
+        const visible = input.type === "password";
+        input.type = visible ? "text" : "password";
+        button.textContent = visible ? "Hide" : "Show";
+        button.setAttribute(
+            "aria-label",
+            `${visible ? "Hide" : "Show"} password`
+        );
+    });
+});
+
+function setAccountStatus(message, isError) {
+    const status = document.getElementById("accountStatus");
+    status.textContent = message;
+    status.classList.toggle("account-status-error", Boolean(isError));
+}
+
+async function ensureCsrfToken() {
+    if (csrfToken) return csrfToken;
+    if (!csrfTokenRequest) {
+        csrfTokenRequest = (async () => {
+            const response = await fetch(getAuthApiUrl("csrf"), {
+                method: "GET",
+                credentials: "include",
+                cache: "no-store"
+            });
+            const contentType = response.headers.get("content-type") || "";
+            if (!contentType.toLowerCase().includes("application/json")) {
+                throw new Error(
+                    `Security token API returned HTTP ${response.status} with an unexpected response type.`
+                );
+            }
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(
+                    result.message || "Could not obtain a security token."
+                );
+            }
+            csrfToken = result.csrf_token;
+            return csrfToken;
+        })();
+    }
+    try {
+        return await csrfTokenRequest;
+    } finally {
+        csrfTokenRequest = null;
+    }
+}
+
+async function requestApi(url, method, payload, extraHeaders) {
+    const normalizedMethod = (method || "GET").toUpperCase();
+    const headers = new Headers(extraHeaders || {});
+    const options = {
+        method: normalizedMethod,
+        credentials: "include",
+        headers
+    };
+    if (!["GET", "HEAD", "OPTIONS", "TRACE"].includes(normalizedMethod)) {
+        headers.set("X-CSRF-Token", await ensureCsrfToken());
+    }
+    if (payload !== undefined) {
+        headers.set("Content-Type", "application/json");
+        options.body = JSON.stringify(payload);
+    }
+    const response = await fetch(url, options);
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.toLowerCase().includes("application/json")) {
+        throw new Error(
+            `API returned HTTP ${response.status} with an unexpected response type.`
+        );
+    }
+    const result = await response.json();
+    if (result.csrf_token) csrfToken = result.csrf_token;
+    if (!response.ok) {
+        const error = new Error(
+            result.message || result.error ||
+            `Request failed (${response.status}).`
+        );
+        error.status = response.status;
+        error.result = result;
+        throw error;
+    }
+    return result;
+}
+
+function requestAuthApi(endpoint, method, payload) {
+    return requestApi(getAuthApiUrl(endpoint), method, payload);
+}
+
+function requestAdminApi(endpoint, method, payload) {
+    const url = new URL(`/api/admin/${endpoint}`, getAuthApiUrl("csrf"));
+    return requestApi(url.toString(), method, payload);
+}
+
+async function fetchProtectedApi(url, options, feature) {
+    const headers = new Headers(options.headers || {});
+    headers.set("X-CSRF-Token", await ensureCsrfToken());
+    if (feature) headers.set("X-ClimateRisk-Feature", feature);
+    return fetch(url, {
+        ...options,
+        credentials: "include",
+        headers
+    });
+}
+
+function setAccountSignedIn(signedIn) {
+    if (!signedIn) {
+        authenticatedUser = null;
+        updateNavigationAccess();
+    }
+    document.getElementById("accountShortcutTitle").textContent =
+        signedIn ? "My Account" : "Account";
+    document.getElementById("accountShortcutStatus").textContent =
+        signedIn ? "Signed in" : "Sign in or create an account";
+}
+
+function updateNavigationAccess() {
+    document.querySelectorAll("[data-protected-navigation]").forEach(link => {
+        const permission = pagePermissions[link.dataset.page];
+        const canAccess = Boolean(authenticatedUser) && (
+            authenticatedUser.role === "admin" ||
+            authenticatedUser.permissions?.includes(permission)
+        );
+        link.hidden = false;
+        link.title = canAccess
+            ? ""
+            : authenticatedUser
+                ? "Your account does not have permission to access this module."
+                : "Sign in to access this module.";
+    });
+    document.getElementById("adminNavLink").hidden =
+        authenticatedUser?.role !== "admin";
+}
+
+async function loadAccountProfile() {
+    if (pendingPasswordResetToken) return;
+    const accountPage = document.getElementById("account");
+    const accountPageIsActive = () => accountPage.classList.contains("active");
+
+    try {
+        const result = await requestAuthApi("profile", "GET");
+        const user = result.user;
+        authenticatedUser = user;
+        updateNavigationAccess();
+        document.getElementById("profileEmail").textContent = user.email;
+        document.getElementById("profilePhone").textContent = user.phone;
+        document.getElementById("profileFullName").textContent = user.full_name;
+        document.getElementById("profileFullNameInput").value = user.full_name;
+        document.getElementById("profileEmailInput").value = user.email;
+        document.getElementById("profilePhoneInput").value = user.phone;
+        const createdAt = user.created_at
+            ? new Date(`${user.created_at.replace(" ", "T")}Z`)
+            : null;
+        document.getElementById("profileCreatedAt").textContent =
+            createdAt && !Number.isNaN(createdAt.getTime())
+                ? `Account created ${createdAt.toLocaleDateString()}`
+                : "Account details";
+        setAccountSignedIn(true);
+        if (accountPageIsActive()) {
+            showAccountScreen("profileScreen");
+        }
+        return true;
+    } catch (error) {
+        if (error.status === 401 || error.status === 403) {
+            setAccountSignedIn(false);
+            if (!accountPageIsActive()) {
+                openPage("account");
+            }
+            if (error.status === 401) {
+                showAccountScreen("loginScreen");
+            } else {
+                document.getElementById("accessDeniedMessage").textContent =
+                    error.message;
+                showAccountScreen("accessDeniedScreen");
+            }
+            return false;
+        }
+
+        console.error("Could not load the account profile:", error);
+        if (!authenticatedUser) {
+            showAccountScreen("loginScreen");
+        }
+        setAccountStatus(
+            error.message || "Your profile could not be loaded.",
+            true
+        );
+        return false;
+    }
+}
+
+const adminPermissionLabels = {
+    dashboard: "Dashboard",
+    "risk-prediction": "Risk prediction",
+    "climate-map": "Climate map",
+    "digital-twin": "Digital twin",
+    vulnerability: "Vulnerability",
+    alerts: "Alerts",
+    preparedness: "Preparedness"
+};
+
+function appendAdminCell(row, value) {
+    const cell = document.createElement("td");
+    cell.textContent = value == null ? "" : String(value);
+    row.appendChild(cell);
+    return cell;
+}
+
+function showAdminMessage(message, isError) {
+    const status = document.getElementById("adminUsersStatus");
+    status.textContent = message;
+    status.classList.toggle("account-status-error", Boolean(isError));
+}
+
+async function loadAdminUsers() {
+    const search = document.getElementById("adminUserSearch").value.trim();
+    const statusFilter = document.getElementById("adminUserStatus").value;
+    const query = new URLSearchParams();
+    if (search) query.set("q", search);
+    if (statusFilter) query.set("status", statusFilter);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    const result = await requestAdminApi(`users${suffix}`, "GET");
+    renderAdminUsers(result.users);
+}
+
+function renderAdminUsers(users) {
+    const body = document.getElementById("adminUsersBody");
+    body.replaceChildren();
+    if (!users.length) {
+        const row = document.createElement("tr");
+        const cell = appendAdminCell(row, "No users match this search.");
+        cell.colSpan = 7;
+        body.appendChild(row);
+        return;
+    }
+
+    users.forEach(user => {
+        const row = document.createElement("tr");
+        appendAdminCell(row, user.full_name);
+        appendAdminCell(row, user.email);
+        appendAdminCell(row, user.phone);
+        appendAdminCell(row, formatRegistrationDate(user.created_at));
+        const state = user.access_enabled ? user.status : "blocked";
+        const statusCell = appendAdminCell(
+            row,
+            state.charAt(0).toUpperCase() + state.slice(1)
+        );
+        statusCell.classList.add("user-status-cell", `user-status-${state}`);
+
+        const permissionCell = document.createElement("td");
+        const permissionDetails = document.createElement("details");
+        const permissionSummary = document.createElement("summary");
+        permissionSummary.textContent = "Edit";
+        permissionDetails.appendChild(permissionSummary);
+        const permissionList = document.createElement("div");
+        permissionList.className = "admin-permission-list";
+        Object.entries(adminPermissionLabels).forEach(([permission, label]) => {
+            const permissionLabel = document.createElement("label");
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.value = permission;
+            checkbox.checked = user.permissions.includes(permission);
+            permissionLabel.append(checkbox, document.createTextNode(label));
+            permissionList.appendChild(permissionLabel);
+        });
+        const savePermissions = document.createElement("button");
+        savePermissions.type = "button";
+        savePermissions.className = "admin-action-button";
+        savePermissions.textContent = "Save";
+        savePermissions.addEventListener("click", async () => {
+            const permissions = Array.from(
+                permissionList.querySelectorAll('input[type="checkbox"]:checked')
+            ).map(input => input.value);
+            await runAdminAction(async () => requestAdminApi(
+                `users/${user.id}/permissions`,
+                "PUT",
+                { permissions }
+            ), "Permissions updated.");
+        });
+        permissionList.appendChild(savePermissions);
+        permissionDetails.appendChild(permissionList);
+        permissionCell.appendChild(permissionDetails);
+        row.appendChild(permissionCell);
+
+        const actionsCell = document.createElement("td");
+        const actions = document.createElement("div");
+        actions.className = "admin-actions";
+        if (user.status !== "approved") {
+            addAdminActionButton(actions, "Approve", () => requestAdminApi(
+                `users/${user.id}/approve`, "POST", {}
+            ));
+        }
+        if (user.status !== "rejected") {
+            addAdminActionButton(actions, "Reject", () => requestAdminApi(
+                `users/${user.id}/reject`, "POST", {}
+            ));
+        }
+        addAdminActionButton(
+            actions,
+            user.access_enabled ? "Block" : "Unblock",
+            () => requestAdminApi(
+                `users/${user.id}/${user.access_enabled ? "block" : "unblock"}`,
+                "POST",
+                {}
+            )
+        );
+        addAdminActionButton(actions, "Reset password", () => requestAdminApi(
+            `users/${user.id}/password-reset`, "POST", {}
+        ));
+        addAdminActionButton(actions, "Delete", async () => {
+            if (!window.confirm(`Delete the account for ${user.full_name}? This cannot be undone.`)) {
+                return null;
+            }
+            return requestAdminApi(`users/${user.id}`, "DELETE");
+        }, true);
+        actionsCell.appendChild(actions);
+        row.appendChild(actionsCell);
+        body.appendChild(row);
+    });
+}
+
+function formatRegistrationDate(value) {
+    if (!value) return "—";
+    const date = new Date(`${String(value).replace(" ", "T")}Z`);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString();
+}
+
+function addAdminActionButton(container, label, action, isDanger) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = isDanger
+        ? "admin-action-button admin-action-danger"
+        : "admin-action-button";
+    button.textContent = label;
+    button.addEventListener("click", async () => {
+        await runAdminAction(action, `${label} complete.`);
+    });
+    container.appendChild(button);
+}
+
+async function runAdminAction(action, successMessage) {
+    showAdminMessage("Updating user access…", false);
+    try {
+        const result = await action();
+        if (!result) {
+            showAdminMessage("", false);
+            return;
+        }
+        showAdminMessage(result.message || successMessage, false);
+        await loadAdminDashboard(true);
+    } catch (error) {
+        showAdminMessage(error.message || "The admin action failed.", true);
+    }
+}
+
+function renderAdminLogList(containerId, entries, describeEntry) {
+    const container = document.getElementById(containerId);
+    container.replaceChildren();
+    if (!entries.length) {
+        const empty = document.createElement("p");
+        empty.className = "admin-log-empty";
+        empty.textContent = "No recent activity.";
+        container.appendChild(empty);
+        return;
+    }
+    entries.forEach(entry => {
+        const item = document.createElement("div");
+        item.className = "admin-log-entry";
+        const summary = document.createElement("strong");
+        summary.textContent = describeEntry(entry);
+        const metadata = document.createElement("small");
+        metadata.textContent = formatRegistrationDate(entry.created_at);
+        item.append(summary, metadata);
+        container.appendChild(item);
+    });
+}
+
+async function loadAdminDashboard(preserveMessage) {
+    try {
+        const [summary, system, users, loginHistory, audit] = await Promise.all([
+            requestAdminApi("summary", "GET"),
+            requestAdminApi("system", "GET"),
+            requestAdminApi("users", "GET"),
+            requestAdminApi("login-history", "GET"),
+            requestAdminApi("audit-logs", "GET")
+        ]);
+        document.getElementById("adminTotalUsers").textContent =
+            summary.users.total;
+        document.getElementById("adminPendingUsers").textContent =
+            summary.users.pending;
+        document.getElementById("adminApprovedUsers").textContent =
+            summary.users.approved;
+        document.getElementById("adminRestrictedUsers").textContent =
+            summary.users.restricted;
+        document.getElementById("adminBackendStatus").textContent =
+            system.backend.status;
+        document.getElementById("adminApiStatus").textContent =
+            system.api.status;
+        document.getElementById("adminModelStatus").textContent =
+            system.model.status;
+        renderAdminLogList(
+            "adminSystemErrors",
+            system.errors,
+            error => `${error.level}: ${error.source} — ${error.message}`
+        );
+        renderAdminUsers(users.users);
+        renderAdminLogList(
+            "adminLoginHistory",
+            loginHistory.login_history,
+            entry => `${entry.full_name || entry.account_identifier}: ${entry.outcome}`
+        );
+        renderAdminLogList(
+            "adminAuditLogs",
+            audit.audit_logs,
+            entry => `${entry.actor_name || "System"}: ${entry.action}`
+        );
+        if (!preserveMessage) showAdminMessage("", false);
+    } catch (error) {
+        if (error.status === 401 || error.status === 403) {
+            setAccountSignedIn(false);
+            openPage("account");
+            document.getElementById("accessDeniedMessage").textContent =
+                error.message;
+            showAccountScreen(
+                error.status === 401 ? "loginScreen" : "accessDeniedScreen"
+            );
+        }
+        showAdminMessage(error.message || "Admin information could not be loaded.", true);
+    }
+}
+
+document.getElementById("refreshAdminDashboard").addEventListener(
+    "click",
+    loadAdminDashboard
+);
+document.getElementById("adminUserStatus").addEventListener(
+    "change",
+    () => loadAdminUsers().catch(error => showAdminMessage(error.message, true))
+);
+let adminSearchTimer;
+document.getElementById("adminUserSearch").addEventListener("input", () => {
+    window.clearTimeout(adminSearchTimer);
+    adminSearchTimer = window.setTimeout(
+        () => loadAdminUsers().catch(error => showAdminMessage(error.message, true)),
+        250
+    );
+});
+
+document.getElementById("loginForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity()) return;
+
+    const identifier = document.getElementById("loginIdentifier").value.trim();
+    const password = document.getElementById("loginPassword").value;
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    setAccountStatus("Signing in…", false);
+    try {
+        await initializeAuthentication();
+        if (authenticatedUser) return;
+
+        await requestAuthApi("login", "POST", { identifier, password });
+        document.getElementById("loginPassword").value = "";
+        if (await loadAccountProfile()) {
+            openPage(authenticatedUser.role === "admin"
+                ? "admin-dashboard"
+                : "dashboard");
+        }
+    } catch (error) {
+        if (error.result?.status === "pending") {
+            showAccountScreen("pendingScreen");
+            setAccountStatus(
+                "Your account is waiting for Admin approval.",
+                false
+            );
+        } else if (error.status === 403) {
+            document.getElementById("accessDeniedMessage").textContent =
+                error.message || "Your account does not currently have access.";
+            showAccountScreen("accessDeniedScreen");
+        } else {
+            setAccountStatus(error.message || "Sign in failed.", true);
+        }
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.getElementById("signupForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const password = document.getElementById("signupPassword");
+    const confirmPassword = document.getElementById("signupConfirmPassword");
+    const phone = document.getElementById("signupPhone");
+    const digitCount = phone.value.replace(/\D/g, "").length;
+    confirmPassword.setCustomValidity(
+        password.value === confirmPassword.value
+            ? ""
+            : "Passwords do not match."
+    );
+    if (digitCount < 10 || digitCount > 15) {
+        phone.setCustomValidity("Enter a phone number containing 10–15 digits.");
+    } else {
+        phone.setCustomValidity("");
+    }
+    if (!form.reportValidity()) return;
+
+    const payload = {
+        full_name: document.getElementById("signupFullName").value,
+        email: document.getElementById("signupEmail").value,
+        phone: phone.value,
+        password: password.value,
+        confirm_password: confirmPassword.value
+    };
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    setAccountStatus("Submitting your account for approval…", false);
+    try {
+        await requestAuthApi("signup", "POST", payload);
+        form.reset();
+        showAccountScreen("pendingScreen");
+        setAccountStatus(
+            "Your account is waiting for Admin approval.",
+            false
+        );
+    } catch (error) {
+        setAccountStatus(error.message || "Account creation failed.", true);
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.getElementById("profileForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const phone = document.getElementById("profilePhoneInput");
+    const newPassword = document.getElementById("profileNewPassword");
+    const confirmPassword = document.getElementById("profileConfirmPassword");
+    const digitCount = phone.value.replace(/\D/g, "").length;
+    phone.setCustomValidity(
+        digitCount >= 10 && digitCount <= 15
+            ? ""
+            : "Enter a phone number containing 10–15 digits."
+    );
+    confirmPassword.setCustomValidity(
+        !newPassword.value || newPassword.value === confirmPassword.value
+            ? ""
+            : "Passwords do not match."
+    );
+    if (!form.reportValidity()) return;
+
+    const payload = {
+        full_name: document.getElementById("profileFullNameInput").value,
+        email: document.getElementById("profileEmailInput").value,
+        phone: phone.value
+    };
+    if (newPassword.value) {
+        payload.current_password =
+            document.getElementById("profileCurrentPassword").value;
+        payload.password = newPassword.value;
+        payload.confirm_password = confirmPassword.value;
+    }
+
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    setAccountStatus("Saving profile…", false);
+    try {
+        const result = await requestAuthApi("profile", "PUT", payload);
+        document.getElementById("profileCurrentPassword").value = "";
+        newPassword.value = "";
+        confirmPassword.value = "";
+        if (await loadAccountProfile()) {
+            setAccountStatus(result.message, false);
+        }
+    } catch (error) {
+        setAccountStatus(error.message || "Profile update failed.", true);
+    } finally {
+        button.disabled = false;
+    }
+});
+
+document.getElementById("forgotPasswordForm").addEventListener(
+    "submit",
+    async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        setAccountStatus("Requesting password reset…", false);
+        try {
+            const result = await requestAuthApi("forgot-password", "POST", {
+                email: document.getElementById("forgotEmail").value.trim()
+            });
+            setAccountStatus(result.message, false);
+        } catch (error) {
+            setAccountStatus(error.message || "Password reset is unavailable.", true);
+        } finally {
+            button.disabled = false;
+        }
+    }
+);
+
+document.getElementById("resetPasswordForm").addEventListener(
+    "submit",
+    async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const password = document.getElementById("resetPassword");
+        const confirmPassword = document.getElementById("resetConfirmPassword");
+        confirmPassword.setCustomValidity(
+            password.value === confirmPassword.value
+                ? ""
+                : "Passwords do not match."
+        );
+        if (!form.reportValidity()) return;
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        setAccountStatus("Updating your password…", false);
+        try {
+            const result = await requestAuthApi("reset-password", "POST", {
+                token: pendingPasswordResetToken,
+                password: password.value,
+                confirm_password: confirmPassword.value
+            });
+            csrfToken = "";
+            pendingPasswordResetToken = "";
+            form.reset();
+            const currentUrl = new URL(window.location.href);
+            currentUrl.searchParams.delete("reset_token");
+            currentUrl.hash = "";
+            window.history.replaceState(null, "", currentUrl.toString());
+            showAccountScreen("loginScreen");
+            setAccountStatus(result.message, false);
+        } catch (error) {
+            setAccountStatus(error.message || "Password reset failed.", true);
+        } finally {
+            button.disabled = false;
+        }
+    }
+);
+
+document.getElementById("logoutButton").addEventListener(
+    "click",
+    async () => {
+        const button = document.getElementById("logoutButton");
+        button.disabled = true;
+        try {
+            const result = await requestAuthApi("logout", "POST");
+            csrfToken = "";
+            setAccountSignedIn(false);
+            showAccountScreen("loginScreen");
+            setAccountStatus(result.message, false);
+        } catch (error) {
+            setAccountStatus(error.message || "Sign out failed.", true);
+        } finally {
+            button.disabled = false;
+        }
+    }
+);
+
+let authenticationInitializationPromise = null;
+
+if (pendingPasswordResetToken) {
+    openPage("account");
+    showAccountScreen("resetScreen");
+}
+
+function initializeAuthentication() {
+    if (authenticationInitializationPromise) {
+        return authenticationInitializationPromise;
+    }
+    authenticationInitializationPromise = (async () => {
+        if (pendingPasswordResetToken) {
+            try {
+                await ensureCsrfToken();
+            } catch (error) {
+                setAccountStatus(error.message, true);
+            }
+            return;
+        }
+
+        try {
+            await ensureCsrfToken();
+            const profileLoaded = await loadAccountProfile();
+            if (!profileLoaded) return;
+            openPage(authenticatedUser.role === "admin"
+                ? "admin-dashboard"
+                : "dashboard");
+        } catch (error) {
+            setAccountSignedIn(false);
+            showAccountScreen("loginScreen");
+            setAccountStatus(error.message || "Sign in to continue.", true);
+        }
+    })();
+    return authenticationInitializationPromise;
+}
+
+initializeAuthentication();
+
+console.log("Account and authentication module initialized.");
+
+
+// =====================================
+// CLIMATERISK AI - ADVANCED CHAT ASSISTANT
+// Uses the existing authenticated Flask session and CSRF helper.
+// =====================================
+(function initializeClimateChat() {
+    const launcher = document.getElementById("climateChatLauncher");
+    const panel = document.getElementById("climateChatPanel");
+    const closeButton = document.getElementById("climateChatClose");
+    const newButton = document.getElementById("climateChatNew");
+    const form = document.getElementById("climateChatForm");
+    const input = document.getElementById("climateChatInput");
+    const sendButton = document.getElementById("climateChatSend");
+    const messagesBox = document.getElementById("climateChatMessages");
+    const statusBox = document.getElementById("climateChatStatus");
+    const contextBox = document.getElementById("climateChatContext");
+    const suggestions = document.getElementById("climateChatSuggestions");
+
+    if (!launcher || !panel || !form || !input || !messagesBox) return;
+
+    let conversation = [];
+    let waitingForReply = false;
+
+    function setOpen(open) {
+        panel.hidden = !open;
+        launcher.setAttribute("aria-expanded", String(open));
+        if (open) {
+            window.setTimeout(() => input.focus(), 30);
+            refreshContextLabel();
+        }
+    }
+
+    function addMessage(role, text, isError) {
+        const row = document.createElement("div");
+        row.className = `climate-chat-message ${role}${isError ? " error" : ""}`;
+        const bubble = document.createElement("div");
+        bubble.className = "climate-chat-message-bubble";
+        bubble.textContent = text;
+        row.appendChild(bubble);
+        messagesBox.appendChild(row);
+        messagesBox.scrollTop = messagesBox.scrollHeight;
+        return row;
+    }
+
+    function getSelectedOptionText(selectId) {
+        const select = document.getElementById(selectId);
+        if (!select || select.selectedIndex < 0) return "";
+        const option = select.options[select.selectedIndex];
+        return option && option.value ? option.textContent.trim() : "";
+    }
+
+    function readPanelText(id, maxLength) {
+        const element = document.getElementById(id);
+        if (!element) return "";
+        return (element.innerText || element.textContent || "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, maxLength || 1200);
+    }
+
+    function collectClimateChatContext() {
+        return {
+            selected_location: {
+                state: getSelectedOptionText("stateSelect"),
+                district: getSelectedOptionText("districtSelect"),
+                city: getSelectedOptionText("citySelect")
+            },
+            current_dashboard_risk: readPanelText("dashboardRiskPanel", 1400),
+            prediction_results: readPanelText("predictionRiskPanel", 1400),
+            map_results: readPanelText("mapRiskPanel", 1200),
+            digital_twin: readPanelText("twinWeatherReadout", 1000) +
+                " " + readPanelText("twinResults", 1000),
+            vulnerability: readPanelText("vulnerabilitySummary", 1000) +
+                " " + readPanelText("vulnDimensionResults", 1200),
+            alerts: readPanelText("alertForecast", 1400) +
+                " " + readPanelText("hazardWiseAlerts", 1000) +
+                " " + readPanelText("riskChangeDetection", 700),
+            preparedness: readPanelText("prepRiskSummary", 800) +
+                " " + readPanelText("prepFlood", 600) +
+                " " + readPanelText("prepHeat", 600) +
+                " " + readPanelText("prepCyclone", 600)
+        };
+    }
+
+    function refreshContextLabel() {
+        const location = [
+            getSelectedOptionText("stateSelect"),
+            getSelectedOptionText("districtSelect"),
+            getSelectedOptionText("citySelect")
+        ].filter(Boolean).join(" / ");
+        contextBox.textContent = location
+            ? `Selected location: ${location}. The assistant uses data currently loaded in your modules.`
+            : "No city selected yet. Select a location and load its analysis for location-specific answers.";
+    }
+
+    async function sendMessage(message) {
+        const cleanMessage = String(message || "").trim();
+        if (!cleanMessage || waitingForReply) return;
+
+        if (!authenticatedUser) {
+            addMessage("assistant", "Please sign in to ClimateRisk AI before using the AI assistant.", true);
+            return;
+        }
+
+        addMessage("user", cleanMessage);
+        conversation.push({ role: "user", content: cleanMessage });
+        conversation = conversation.slice(-6);
+        input.value = "";
+        statusBox.textContent = "Climate assistant is thinking...";
+        waitingForReply = true;
+        sendButton.disabled = true;
+
+        const typing = addMessage("assistant", "Analyzing your question and available project data...");
+
+        try {
+            const response = await fetchProtectedApi(
+                new URL("/api/chat", getClimateRiskApiUrl()).toString(),
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        message: cleanMessage,
+                        history: conversation.slice(0, -1),
+                        context: collectClimateChatContext()
+                    })
+                }
+            );
+
+            const contentType = response.headers.get("content-type") || "";
+            const result = contentType.toLowerCase().includes("application/json")
+                ? await response.json()
+                : {};
+            if (!response.ok) {
+                throw new Error(result.message || result.error ||
+                    `Chat service returned HTTP ${response.status}.`);
+            }
+            if (!result || typeof result.reply !== "string" || !result.reply.trim()) {
+                throw new Error("The AI service returned an empty response.");
+            }
+
+            typing.remove();
+            addMessage("assistant", result.reply.trim());
+            conversation.push({ role: "assistant", content: result.reply.trim() });
+            conversation = conversation.slice(-6);
+            statusBox.textContent = "";
+        } catch (error) {
+            typing.remove();
+            const messageText = error.message ||
+                "The AI assistant could not respond. Please try again.";
+            addMessage("assistant", messageText, true);
+            statusBox.textContent = "If this continues, check backend and AI API configuration.";
+            console.error("ClimateRisk AI chat error:", error);
+        } finally {
+            waitingForReply = false;
+            sendButton.disabled = false;
+            input.focus();
+            messagesBox.scrollTop = messagesBox.scrollHeight;
+            refreshContextLabel();
+        }
+    }
+
+    launcher.addEventListener("click", () => setOpen(panel.hidden));
+    closeButton.addEventListener("click", () => setOpen(false));
+    newButton.addEventListener("click", () => {
+        conversation = [];
+        messagesBox.replaceChildren();
+        addMessage("assistant", "New chat started. Ask me about the selected location, weather forecast, climate-risk results, vulnerability, alerts, or preparedness.");
+        statusBox.textContent = "";
+        refreshContextLabel();
+        input.focus();
+    });
+
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        sendMessage(input.value);
+    });
+
+    input.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            form.requestSubmit();
+        }
+    });
+
+    if (suggestions) {
+        suggestions.addEventListener("click", event => {
+            const button = event.target.closest("[data-chat-prompt]");
+            if (button) sendMessage(button.dataset.chatPrompt);
+        });
+    }
+
+    document.querySelectorAll("#stateSelect, #districtSelect, #citySelect").forEach(select => {
+        select.addEventListener("change", refreshContextLabel);
+    });
+
+    console.log("ClimateRisk AI advanced chat interface initialized.");
+})();

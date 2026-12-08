@@ -53,9 +53,72 @@ py -3.7 backend\health_check.py
 The check validates the Python runtime, pinned dependencies, source syntax,
 project files, dataset columns/rows, model metadata, local location JSON and
 counts, HTML/navigation targets, JavaScript syntax when Node.js is available,
-model loading, frontend Flask routes, and prediction/Digital Twin API
-responses. API smoke tests use a local fixed weather fixture; they do not
-contact Open-Meteo or retrain the model.
+model loading, frontend Flask routes, authentication flows, and prediction /
+Digital Twin API responses. API smoke tests use a local fixed weather fixture;
+they do not contact Open-Meteo or retrain the model.
+
+## Accounts and password reset
+
+Create the sole Admin account once through the private setup command. It asks
+for an Admin name, email, phone, and password in the terminal; the password is
+hidden and confirmed. There is no public Admin signup or default Admin
+password:
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app backend\app.py setup-admin
+```
+
+Normal users register with a full name, email, phone number, and matching
+12–128-character passwords. Email and normalized phone values are unique.
+Every new user is **Pending** until the Admin approves them; pending,
+rejected, and blocked accounts cannot access the dashboard or protected
+ClimateRisk APIs. The Admin Dashboard provides user search, approval,
+rejection, blocking, permissions, deletion, system health, login history, and
+audit logs. New users receive the existing climate features by default.
+
+User records, server-side session records, audit events, login history, and
+one-time password-reset token hashes are stored in `backend\users.db`.
+Passwords are stored only as Werkzeug password hashes; API responses never
+include password hashes. Mutating API requests require a session CSRF token.
+The database and generated local session key are ignored by Git.
+
+On local startup, Flask creates a persistent random key at
+`backend\.flask_secret_key`. For deployments, set a private random
+`CLIMATERISK_SECRET_KEY` of at least 32 characters and
+`CLIMATERISK_COOKIE_SECURE=true` when serving over HTTPS. Set
+`CLIMATERISK_ENV=production` to require both settings at startup. Do not
+commit or share the key. Set `CLIMATERISK_ALLOWED_ORIGINS` to a comma-separated
+list of exact frontend origins if the frontend is hosted on a non-local origin.
+Sessions expire after 30 minutes of inactivity.
+
+Password reset uses a single-use link that expires after 60 minutes. No OTP or
+email verification is configured by default, so the reset endpoint clearly
+reports that SMTP is unavailable until a real mail provider is configured.
+Before starting Flask, configure these environment variables with values from
+your provider (never commit credentials):
+
+```powershell
+$env:CLIMATERISK_SMTP_HOST = "smtp.example.com"
+$env:CLIMATERISK_SMTP_PORT = "587"
+$env:CLIMATERISK_SMTP_USER = "your-smtp-user"
+$env:CLIMATERISK_SMTP_PASSWORD = "your-provider-app-password"
+$env:CLIMATERISK_SMTP_FROM = "ClimateRisk AI <no-reply@example.com>"
+$env:CLIMATERISK_PUBLIC_BASE_URL = "https://your-climate-risk-host.example"
+$env:CLIMATERISK_COOKIE_SECURE = "true"
+```
+
+Port 465 uses SMTP-over-TLS; other configured SMTP ports use STARTTLS. Use a
+provider-issued application password or equivalent credential, and configure
+the public base URL to the HTTPS address users can access. Without these settings, account creation and sign-in still work, but
+self-service and Admin-initiated password-reset emails are unavailable.
+
+The authentication API includes `GET /api/auth/csrf`,
+`POST /api/auth/signup`, `POST /api/auth/login`,
+`GET/PUT /api/auth/profile`, `POST /api/auth/logout`,
+`POST /api/auth/forgot-password`, and `POST /api/auth/reset-password`.
+Admin-only endpoints are under `/api/admin/`. The climate prediction,
+geocoding, and Digital Twin APIs require an approved, enabled account and are
+checked on the backend; the health-readiness endpoint remains public.
 
 ## Stop the project
 

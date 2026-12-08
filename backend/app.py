@@ -1,22 +1,70 @@
+import click
+import hmac
 import json
 import math
 import os
 import pickle
+import secrets
+import smtplib
 import threading
 import time
 import zipfile
 import zlib
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 import joblib
 import numpy as np
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, g, jsonify, request, send_from_directory, session
 from werkzeug.exceptions import HTTPException
 
+if __package__:
+    from .auth import (
+        AVAILABLE_PERMISSIONS,
+        ResetEmailNotConfigured,
+        SQLiteSessionInterface,
+        authenticate_user,
+        create_admin_user,
+        create_password_reset_token,
+        discard_password_reset_token,
+        get_connection,
+        init_auth_db,
+        log_system_event,
+        normalize_email,
+        record_login,
+        register_user,
+        reset_email_configuration,
+        reset_password,
+        revoke_user_sessions,
+        send_password_reset_email,
+        update_user_profile,
+        write_audit_log,
+    )
+else:
+    from auth import (
+        AVAILABLE_PERMISSIONS,
+        ResetEmailNotConfigured,
+        SQLiteSessionInterface,
+        authenticate_user,
+        create_admin_user,
+        create_password_reset_token,
+        discard_password_reset_token,
+        get_connection,
+        init_auth_db,
+        log_system_event,
+        normalize_email,
+        record_login,
+        register_user,
+        reset_email_configuration,
+        reset_password,
+        revoke_user_sessions,
+        send_password_reset_email,
+        update_user_profile,
+        write_audit_log,
+    )
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND_DIR = ROOT.parent / "frontend"
@@ -66,6 +114,65 @@ HAZARDS = {
 }
 
 app = Flask(__name__)
+
+
+def is_production_environment():
+    return (
+        os.environ.get("CLIMATERISK_ENV", "").strip().lower() == "production" or
+        os.environ.get("FLASK_ENV", "").strip().lower() == "production"
+    )
+
+
+def get_session_secret():
+    configured_secret = os.environ.get("CLIMATERISK_SECRET_KEY", "").strip()
+    if configured_secret:
+        if len(configured_secret) < 32:
+            raise RuntimeError(
+                "CLIMATERISK_SECRET_KEY must contain at least 32 characters."
+            )
+        return configured_secret
+
+    if is_production_environment():
+        raise RuntimeError(
+            "Set CLIMATERISK_SECRET_KEY in production; do not use a local key file."
+        )
+
+    secret_path = ROOT / ".flask_secret_key"
+    try:
+        with secret_path.open("x", encoding="ascii") as secret_file:
+            secret = secrets.token_urlsafe(48)
+            secret_file.write(secret)
+            return secret
+    except FileExistsError:
+        secret = secret_path.read_text(encoding="ascii").strip()
+        if len(secret) < 32:
+            raise RuntimeError(
+                "The local Flask session secret is invalid; replace it with a "
+                "new random secret or set CLIMATERISK_SECRET_KEY."
+            )
+        return secret
+
+
+app.secret_key = get_session_secret()
+app.config.update(
+    SESSION_COOKIE_NAME="climaterisk_session",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_PATH="/",
+    SESSION_COOKIE_SECURE=os.environ.get(
+        "CLIMATERISK_COOKIE_SECURE", ""
+    ).strip().lower() in ("1", "true", "yes"),
+    PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
+    MAX_CONTENT_LENGTH=16 * 1024,
+)
+if is_production_environment() and not app.config["SESSION_COOKIE_SECURE"]:
+    raise RuntimeError(
+        "Set CLIMATERISK_COOKIE_SECURE=true when running in production."
+    )
+app.session_interface = SQLiteSessionInterface()
+
+init_auth_db()
+
 models = None
 model_metadata = None
 model_load_error = None
@@ -157,11 +264,821 @@ def load_model():
     return True
 
 
+def is_allowed_auth_origin(origin):
+    if not origin:
+        return False
+    configured_origins = {
+        item.strip()
+        for item in os.environ.get("CLIMATERISK_ALLOWED_ORIGINS", "").split(",")
+        if item.strip()
+    }
+    if origin in configured_origins:
+        return True
+
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme in ("http", "https") and
+        parsed.hostname in ("localhost", "127.0.0.1", "::1") and
+        parsed.username is None and
+        parsed.password is None and
+        parsed.path in ("", "/") and
+        not parsed.query and
+        not parsed.fragment
+    )
+
+
+PUBLIC_AUTH_PATHS = {
+    "/api/auth/csrf",
+    "/api/auth/signup",
+    "/api/auth/login",
+    "/api/auth/forgot-password",
+    "/api/auth/reset-password",
+}
+API_PERMISSION_PATHS = {
+    "/api/geocode": "climate-map",
+    "/api/digital-twin/simulate": "digital-twin",
+}
+CLIMATE_RISK_API_PERMISSIONS = {
+    "risk-prediction",
+    "climate-map",
+    "vulnerability",
+    "alerts",
+    "preparedness",
+}
+
+
+@app.before_request
+def enforce_api_access():
+    if request.method not in ("GET", "HEAD", "OPTIONS", "TRACE"):
+        expected_token = session.get("_csrf_token")
+        supplied_token = request.headers.get("X-CSRF-Token", "")
+        if (
+            not isinstance(expected_token, str) or
+            not supplied_token or
+            not hmac.compare_digest(expected_token, supplied_token)
+        ):
+            return jsonify({
+                "success": False,
+                "message": "Your security token is missing or expired. Refresh and try again.",
+                "error": "CSRF token missing or invalid.",
+            }), 403
+
+    if request.method == "OPTIONS":
+        return None
+    if not request.path.startswith("/api/"):
+        return None
+    if request.path == "/api/health" or request.path in PUBLIC_AUTH_PATHS:
+        return None
+
+    user_id = session.get("user_id")
+    if not isinstance(user_id, int):
+        return jsonify({
+            "success": False,
+            "message": "Please sign in to access ClimateRisk AI.",
+            "error": "Authentication required.",
+        }), 401
+
+    with get_connection() as conn:
+        user = conn.execute("""
+            SELECT id, full_name, email, phone, created_at, role, status,
+                   access_enabled, permissions
+            FROM users WHERE id = ?
+        """, (user_id,)).fetchone()
+    if not user:
+        session.clear()
+        return jsonify({
+            "success": False,
+            "message": "Your account could not be found. Please sign in again.",
+            "error": "Account not found.",
+        }), 401
+
+    g.current_user = dict(user)
+    if user["status"] == "pending":
+        session.clear()
+        return jsonify({
+            "success": False,
+            "message": "Your account is waiting for Admin approval.",
+            "error": "Account approval is pending.",
+        }), 403
+    if user["status"] != "approved":
+        session.clear()
+        return jsonify({
+            "success": False,
+            "message": "Your account does not currently have access.",
+            "error": "Account access denied.",
+        }), 403
+    if not user["access_enabled"]:
+        session.clear()
+        return jsonify({
+            "success": False,
+            "message": "Your account access has been disabled by an Admin.",
+            "error": "Account access disabled.",
+        }), 403
+
+    if request.path.startswith("/api/admin/"):
+        if user["role"] != "admin":
+            return jsonify({
+                "success": False,
+                "message": "Admin privileges are required for this action.",
+                "error": "Admin access required.",
+            }), 403
+        return None
+
+    if user["role"] == "admin":
+        return None
+
+    permission = API_PERMISSION_PATHS.get(request.path)
+    if request.path == "/api/climate-risk":
+        permission = request.headers.get(
+            "X-ClimateRisk-Feature", "risk-prediction"
+        )
+        if permission not in CLIMATE_RISK_API_PERMISSIONS:
+            return jsonify({
+                "success": False,
+                "message": "The requested feature is not available.",
+                "error": "Invalid feature permission.",
+            }), 400
+    if permission:
+        try:
+            permissions = json.loads(user["permissions"])
+        except ValueError:
+            permissions = []
+        if permission not in permissions:
+            return jsonify({
+                "success": False,
+                "message": "Your account does not have permission to use this feature.",
+                "error": "Feature permission denied.",
+            }), 403
+    return None
+
+
+@app.route("/api/auth/csrf", methods=["GET"])
+def csrf_token():
+    token = session.get("_csrf_token")
+    if not isinstance(token, str):
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    response = jsonify({"success": True, "csrf_token": token})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/auth/signup", methods=["POST"])
+def signup():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "A JSON request body is required."}), 400
+
+    success, message = register_user(
+        data.get("full_name"),
+        data.get("email"),
+        data.get("phone"),
+        data.get("password"),
+        data.get("confirm_password"),
+    )
+    if not success:
+        status = 409 if "already registered" in message.lower() else 400
+        return jsonify({"success": False, "message": message}), status
+    with get_connection() as conn:
+        user = conn.execute(
+            "SELECT id FROM users WHERE email = ? COLLATE NOCASE",
+            (normalize_email(data.get("email")),),
+        ).fetchone()
+    if user:
+        write_audit_log(None, "user_registered", user["id"])
+    return jsonify({"success": True, "message": message}), 201
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def login():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "A JSON request body is required."}), 400
+
+    identifier = data.get("identifier")
+    password = data.get("password")
+    if not isinstance(identifier, str) or not isinstance(password, str):
+        return jsonify({"success": False, "message": "Invalid login details."}), 400
+    if not identifier.strip() or not password:
+        return jsonify({"success": False, "message": "Enter login details."}), 400
+
+    user = authenticate_user(identifier, password)
+    if not user:
+        record_login(identifier, None, "invalid_credentials")
+        return jsonify({
+            "success": False,
+            "message": "Invalid email/phone number or password.",
+        }), 401
+    if user["status"] == "pending":
+        record_login(identifier, user["id"], "pending_approval")
+        return jsonify({
+            "success": False,
+            "message": "Your account is waiting for Admin approval.",
+            "status": "pending",
+        }), 403
+    if user["status"] != "approved":
+        record_login(identifier, user["id"], "rejected")
+        return jsonify({
+            "success": False,
+            "message": "Your account does not currently have access.",
+            "status": user["status"],
+        }), 403
+    if not user["access_enabled"]:
+        record_login(identifier, user["id"], "blocked")
+        return jsonify({
+            "success": False,
+            "message": "Your account access has been disabled by an Admin.",
+            "status": "blocked",
+        }), 403
+
+    csrf_token_value = secrets.token_urlsafe(32)
+    session.clear()
+    session.regenerate()
+    session.permanent = True
+    session["user_id"] = user["id"]
+    session["_csrf_token"] = csrf_token_value
+    record_login(identifier, user["id"], "success")
+    write_audit_log(user["id"], "login")
+    return jsonify({
+        "success": True,
+        "user": user,
+        "csrf_token": csrf_token_value,
+    })
+
+
+@app.route("/api/auth/profile", methods=["GET", "PUT"])
+def profile():
+    user = g.current_user
+    user_id = user["id"]
+    if request.method == "PUT":
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "message": "A JSON request body is required.",
+            }), 400
+        allowed_fields = {
+            "full_name", "email", "phone", "current_password",
+            "password", "confirm_password",
+        }
+        if set(data) - allowed_fields:
+            return jsonify({
+                "success": False,
+                "message": "The profile contains unsupported fields.",
+            }), 400
+        success, message = update_user_profile(
+            user_id,
+            data,
+            data.get("current_password"),
+        )
+        if not success:
+            return jsonify({"success": False, "message": message}), 400
+        if data.get("password") is not None:
+            revoke_user_sessions(user_id, session.sid)
+        write_audit_log(user_id, "profile_updated")
+        with get_connection() as conn:
+            user = conn.execute(
+                "SELECT full_name, email, phone, created_at, role, status, "
+                "access_enabled, permissions FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        return jsonify({
+            "success": True,
+            "message": message,
+            "user": dict(user),
+        })
+
+    profile_user = {
+        key: user[key]
+        for key in ("full_name", "email", "phone", "created_at", "role", "status")
+    }
+    profile_user["access_enabled"] = bool(user["access_enabled"])
+    try:
+        profile_user["permissions"] = json.loads(user["permissions"])
+    except ValueError:
+        profile_user["permissions"] = []
+    return jsonify({"success": True, "user": profile_user})
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def logout():
+    user_id = session.get("user_id")
+    if isinstance(user_id, int):
+        write_audit_log(user_id, "logout")
+    session.clear()
+    return jsonify({"success": True, "message": "Signed out successfully."})
+
+
+@app.route("/api/auth/forgot-password", methods=["POST"])
+def forgot_password():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("email"), str):
+        return jsonify({
+            "success": False,
+            "message": "Enter a valid email address.",
+        }), 400
+    email_address = normalize_email(data["email"])
+    if not email_address:
+        return jsonify({
+            "success": False,
+            "message": "Enter a valid email address.",
+        }), 400
+
+    try:
+        reset_email_configuration()
+    except ResetEmailNotConfigured as error:
+        return jsonify({
+            "success": False,
+            "message": str(error),
+        }), 503
+
+    token_record = create_password_reset_token(email_address)
+    if token_record:
+        email, token = token_record
+        base_url = os.environ.get(
+            "CLIMATERISK_PUBLIC_BASE_URL", "http://127.0.0.1:5000"
+        ).strip().rstrip("/")
+        try:
+            parsed_base_url = urlsplit(base_url)
+            host = parsed_base_url.hostname
+            parsed_base_url.port
+            local_http_host = host in ("localhost", "127.0.0.1", "::1")
+            valid_base_url = bool(
+                parsed_base_url.netloc and
+                parsed_base_url.username is None and
+                parsed_base_url.password is None and
+                not parsed_base_url.query and
+                not parsed_base_url.fragment and
+                (
+                    parsed_base_url.scheme == "https" or
+                    (
+                        parsed_base_url.scheme == "http" and
+                        local_http_host
+                    )
+                )
+            )
+        except ValueError:
+            valid_base_url = False
+        if not valid_base_url:
+            discard_password_reset_token(token)
+            return jsonify({
+                "success": False,
+                "message": (
+                    "CLIMATERISK_PUBLIC_BASE_URL must use HTTPS, or HTTP "
+                    "on localhost for development."
+                ),
+            }), 500
+        reset_url = "{}#{}".format(
+            base_url,
+            urlencode({"reset_token": token}),
+        )
+        try:
+            send_password_reset_email(email, reset_url)
+        except (OSError, smtplib.SMTPException, ValueError) as error:
+            discard_password_reset_token(token)
+            app.logger.exception("Password reset email could not be sent")
+            return jsonify({
+                "success": False,
+                "message": "The password reset email could not be sent. Check the email service configuration.",
+            }), 503
+
+    return jsonify({
+        "success": True,
+        "message": "If that account exists, password reset instructions will be sent.",
+    }), 202
+
+
+@app.route("/api/auth/reset-password", methods=["POST"])
+def complete_password_reset():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "A JSON request body is required."}), 400
+    success, message = reset_password(
+        data.get("token"),
+        data.get("password"),
+        data.get("confirm_password"),
+    )
+    if success:
+        session.clear()
+    return jsonify({"success": success, "message": message}), (200 if success else 400)
+
+
+@app.cli.command("setup-admin")
+def setup_admin_command():
+    """Create the platform's one authorized administrator interactively."""
+    with get_connection() as conn:
+        existing_admin = conn.execute(
+            "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"
+        ).fetchone()
+    if existing_admin:
+        raise click.ClickException(
+            "An Admin account has already been configured."
+        )
+
+    details = {
+        "full_name": click.prompt("Admin full name"),
+        "email": click.prompt("Admin email"),
+        "phone": click.prompt("Admin phone number"),
+    }
+    password = click.prompt(
+        "Admin password",
+        hide_input=True,
+        confirmation_prompt=True,
+    )
+    success, message = create_admin_user(
+        details["full_name"],
+        details["email"],
+        details["phone"],
+        password,
+        password,
+    )
+    if not success:
+        raise click.ClickException(message)
+    click.echo(message)
+
+
+def _admin_user_for_action(user_id):
+    with get_connection() as conn:
+        user = conn.execute(
+            "SELECT id, role, status, access_enabled FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    if not user or user["role"] != "user":
+        return None
+    return user
+
+
+@app.route("/api/admin/summary", methods=["GET"])
+def admin_summary():
+    with get_connection() as conn:
+        counts = conn.execute("""
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+                   SUM(CASE WHEN status = 'approved' AND access_enabled = 1
+                       THEN 1 ELSE 0 END) AS approved,
+                   SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
+                   SUM(CASE WHEN access_enabled = 0 THEN 1 ELSE 0 END) AS blocked,
+                   SUM(CASE WHEN status = 'rejected' OR access_enabled = 0
+                       THEN 1 ELSE 0 END) AS restricted
+            FROM users WHERE role = 'user'
+        """).fetchone()
+    model_ready = load_model()
+    return jsonify({
+        "success": True,
+        "users": {
+            key: int(counts[key] or 0)
+            for key in (
+                "total", "pending", "approved", "rejected", "blocked",
+                "restricted",
+            )
+        },
+        "system": {
+            "backend": "online",
+            "api": "online",
+            "model": "ready" if model_ready else "unavailable",
+            "model_error": None if model_ready else model_load_error,
+        },
+    })
+
+
+@app.route("/api/admin/users", methods=["GET"])
+def admin_users():
+    search = request.args.get("q", "").strip()
+    status_filter = request.args.get("status", "").strip().lower()
+    if len(search) > 120:
+        return jsonify({
+            "success": False,
+            "message": "Search text must be 120 characters or fewer.",
+        }), 400
+    valid_statuses = {"pending", "approved", "rejected", "blocked"}
+    if status_filter and status_filter not in valid_statuses:
+        return jsonify({
+            "success": False,
+            "message": "Choose a valid user status filter.",
+        }), 400
+
+    conditions = ["role = 'user'"]
+    parameters = []
+    if status_filter == "blocked":
+        conditions.append("access_enabled = 0")
+    elif status_filter:
+        conditions.append("status = ?")
+        parameters.append(status_filter)
+    if search:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = "%{}%".format(escaped)
+        conditions.append(
+            "(full_name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' "
+            "OR phone LIKE ? ESCAPE '\\')"
+        )
+        parameters.extend((pattern, pattern, pattern))
+
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT id, full_name, email, phone, created_at, status,
+                   access_enabled, permissions
+            FROM users
+            WHERE {}
+            ORDER BY created_at DESC, id DESC
+            LIMIT 500
+        """.format(" AND ".join(conditions)), parameters).fetchall()
+    users = []
+    for row in rows:
+        user = dict(row)
+        user["access_enabled"] = bool(user["access_enabled"])
+        try:
+            user["permissions"] = json.loads(user["permissions"])
+        except ValueError:
+            user["permissions"] = []
+        users.append(user)
+    return jsonify({"success": True, "users": users})
+
+
+@app.route("/api/admin/users/<int:user_id>/approve", methods=["POST"])
+def approve_user(user_id):
+    user = _admin_user_for_action(user_id)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET status = 'approved', access_enabled = 1 "
+            "WHERE id = ? AND role = 'user'",
+            (user_id,),
+        )
+    revoke_user_sessions(user_id)
+    write_audit_log(g.current_user["id"], "user_approved", user_id)
+    return jsonify({"success": True, "message": "User approved."})
+
+
+@app.route("/api/admin/users/<int:user_id>/reject", methods=["POST"])
+def reject_user(user_id):
+    user = _admin_user_for_action(user_id)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET status = 'rejected' "
+            "WHERE id = ? AND role = 'user'",
+            (user_id,),
+        )
+    revoke_user_sessions(user_id)
+    write_audit_log(g.current_user["id"], "user_rejected", user_id)
+    return jsonify({"success": True, "message": "User rejected."})
+
+
+@app.route("/api/admin/users/<int:user_id>/block", methods=["POST"])
+def block_user(user_id):
+    user = _admin_user_for_action(user_id)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET access_enabled = 0 "
+            "WHERE id = ? AND role = 'user'",
+            (user_id,),
+        )
+    revoke_user_sessions(user_id)
+    write_audit_log(g.current_user["id"], "user_blocked", user_id)
+    return jsonify({"success": True, "message": "User access blocked."})
+
+
+@app.route("/api/admin/users/<int:user_id>/unblock", methods=["POST"])
+def unblock_user(user_id):
+    user = _admin_user_for_action(user_id)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET access_enabled = 1 "
+            "WHERE id = ? AND role = 'user'",
+            (user_id,),
+        )
+    write_audit_log(g.current_user["id"], "user_unblocked", user_id)
+    return jsonify({
+        "success": True,
+        "message": "User access enabled. Account approval is still required.",
+    })
+
+
+@app.route("/api/admin/users/<int:user_id>/permissions", methods=["PUT"])
+def update_user_permissions(user_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("permissions"), list):
+        return jsonify({
+            "success": False,
+            "message": "A permissions list is required.",
+        }), 400
+    requested = data["permissions"]
+    if (
+        any(not isinstance(item, str) for item in requested) or
+        len(set(requested)) != len(requested) or
+        not set(requested).issubset(set(AVAILABLE_PERMISSIONS))
+    ):
+        return jsonify({
+            "success": False,
+            "message": "The permissions list contains unsupported values.",
+        }), 400
+
+    user = _admin_user_for_action(user_id)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+    normalized_permissions = [
+        permission
+        for permission in AVAILABLE_PERMISSIONS
+        if permission in requested
+    ]
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET permissions = ? "
+            "WHERE id = ? AND role = 'user'",
+            (json.dumps(normalized_permissions), user_id),
+        )
+    write_audit_log(
+        g.current_user["id"],
+        "user_permissions_updated",
+        user_id,
+        {"permissions": normalized_permissions},
+    )
+    return jsonify({
+        "success": True,
+        "permissions": normalized_permissions,
+        "message": "User permissions updated.",
+    })
+
+
+@app.route("/api/admin/users/<int:user_id>", methods=["DELETE"])
+def delete_user(user_id):
+    user = _admin_user_for_action(user_id)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+    write_audit_log(g.current_user["id"], "user_deleted", user_id)
+    with get_connection() as conn:
+        conn.execute(
+            "DELETE FROM users WHERE id = ? AND role = 'user'",
+            (user_id,),
+        )
+    return jsonify({"success": True, "message": "User deleted."})
+
+
+@app.route(
+    "/api/admin/users/<int:user_id>/password-reset",
+    methods=["POST"],
+)
+def admin_password_reset(user_id):
+    user = _admin_user_for_action(user_id)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+    with get_connection() as conn:
+        account = conn.execute(
+            "SELECT email FROM users WHERE id = ? AND role = 'user'",
+            (user_id,),
+        ).fetchone()
+    if not account:
+        return jsonify({"success": False, "message": "User not found."}), 404
+
+    try:
+        reset_email_configuration()
+    except ResetEmailNotConfigured as error:
+        return jsonify({"success": False, "message": str(error)}), 503
+
+    token_record = create_password_reset_token(account["email"])
+    if not token_record:
+        return jsonify({
+            "success": False,
+            "message": "A password reset was recently requested or is unavailable.",
+        }), 429
+    email, token = token_record
+    base_url = os.environ.get(
+        "CLIMATERISK_PUBLIC_BASE_URL", "http://127.0.0.1:5000"
+    ).strip().rstrip("/")
+    try:
+        parsed_base_url = urlsplit(base_url)
+        host = parsed_base_url.hostname
+        parsed_base_url.port
+        valid_base_url = bool(
+            parsed_base_url.netloc and
+            parsed_base_url.username is None and
+            parsed_base_url.password is None and
+            not parsed_base_url.query and
+            not parsed_base_url.fragment and
+            (
+                parsed_base_url.scheme == "https" or
+                (
+                    parsed_base_url.scheme == "http" and
+                    host in ("localhost", "127.0.0.1", "::1")
+                )
+            )
+        )
+    except ValueError:
+        valid_base_url = False
+    if not valid_base_url:
+        discard_password_reset_token(token)
+        return jsonify({
+            "success": False,
+            "message": (
+                "CLIMATERISK_PUBLIC_BASE_URL must use HTTPS, or HTTP "
+                "on localhost for development."
+            ),
+        }), 500
+    reset_url = "{}#{}".format(
+        base_url,
+        urlencode({"reset_token": token}),
+    )
+    try:
+        send_password_reset_email(email, reset_url)
+    except (OSError, smtplib.SMTPException, ValueError):
+        discard_password_reset_token(token)
+        app.logger.exception("Admin password reset email could not be sent")
+        return jsonify({
+            "success": False,
+            "message": "The password reset email could not be sent. Check the email service configuration.",
+        }), 503
+    write_audit_log(g.current_user["id"], "user_password_reset_requested", user_id)
+    return jsonify({
+        "success": True,
+        "message": "A secure password reset link was sent to the user.",
+    }), 202
+
+
+@app.route("/api/admin/system", methods=["GET"])
+def admin_system_status():
+    model_ready = load_model()
+    with get_connection() as conn:
+        events = conn.execute("""
+            SELECT level, source, message, created_at
+            FROM system_events
+            ORDER BY created_at DESC, id DESC
+            LIMIT 50
+        """).fetchall()
+    return jsonify({
+        "success": True,
+        "backend": {
+            "status": "online",
+            "python": os.sys.version.split()[0],
+        },
+        "api": {"status": "online"},
+        "model": {
+            "status": "ready" if model_ready else "unavailable",
+            "error": None if model_ready else model_load_error,
+        },
+        "errors": [dict(row) for row in events if row["level"] == "ERROR"],
+    })
+
+
+@app.route("/api/admin/login-history", methods=["GET"])
+def admin_login_history():
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT history.account_identifier, history.outcome,
+                   history.created_at, users.full_name
+            FROM login_history AS history
+            LEFT JOIN users ON users.id = history.user_id
+            ORDER BY history.created_at DESC, history.id DESC
+            LIMIT 100
+        """).fetchall()
+    return jsonify({"success": True, "login_history": [dict(row) for row in rows]})
+
+
+@app.route("/api/admin/audit-logs", methods=["GET"])
+def admin_audit_logs():
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT logs.action, logs.details_json, logs.created_at,
+                   actor.full_name AS actor_name,
+                   logs.actor_user_id, logs.target_user_id
+            FROM audit_logs AS logs
+            LEFT JOIN users AS actor ON actor.id = logs.actor_user_id
+            ORDER BY logs.created_at DESC, logs.id DESC
+            LIMIT 100
+        """).fetchall()
+    entries = []
+    for row in rows:
+        entry = dict(row)
+        try:
+            entry["details"] = json.loads(entry.pop("details_json"))
+        except ValueError:
+            entry["details"] = {}
+        entries.append(entry)
+    return jsonify({"success": True, "audit_logs": entries})
+
+
 def add_cors_headers(response):
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    response.headers["Access-Control-Max-Age"] = "600"
+    if request.path.startswith("/api/"):
+        origin = request.headers.get("Origin")
+        if origin and is_allowed_auth_origin(origin):
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Credentials"] = "true"
+            response.headers.add("Vary", "Origin")
+        response.headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, PUT, DELETE, OPTIONS"
+        )
+        response.headers["Access-Control-Allow-Headers"] = (
+            "Content-Type, X-CSRF-Token, X-ClimateRisk-Feature"
+        )
+        response.headers["Access-Control-Max-Age"] = "600"
     return response
 
 
@@ -174,6 +1091,8 @@ def cors_after_request(response):
 def handle_http_exception(error):
     if not request.path.startswith("/api/"):
         return error
+    if error.code and error.code >= 500:
+        log_system_event("ERROR", "api", "HTTP {} error".format(error.code))
     return jsonify({
         "error": error.description,
         "status": error.code,
@@ -183,10 +1102,12 @@ def handle_http_exception(error):
 @app.errorhandler(Exception)
 def handle_unexpected_exception(error):
     if request.path.startswith("/api/"):
+        log_system_event("ERROR", "api", "Unhandled API exception")
         app.logger.exception("Unhandled API error")
         return jsonify({
             "error": "Internal server error while processing the API request."
         }), 500
+    log_system_event("ERROR", "application", "Unhandled application exception")
     app.logger.exception("Unhandled application error")
     return "Internal server error", 500
 
@@ -368,6 +1289,149 @@ def climate_risk():
     return jsonify(result)
 
 
+
+
+# =====================================
+# CLIMATERISK AI - ADVANCED CHAT API
+# =====================================
+
+@app.route("/api/chat", methods=["POST"])
+def climate_chat():
+    """Free general ClimateRisk AI assistant."""
+
+    payload = request.get_json(silent=True)
+
+    if not isinstance(payload, dict):
+        return jsonify({"success": False, "message": "Invalid request."}), 400
+
+    message = payload.get("message", "")
+
+    if not isinstance(message, str) or not message.strip():
+        return jsonify({"success": False, "message": "Please enter a message."}), 400
+
+    if len(message) > 1500:
+        return jsonify({"success": False, "message": "Message is too long."}), 400
+
+    question = message.lower().strip()
+    words = question.replace(",", " ").replace(".", " ").replace("?", " ").split()
+
+    if any(w in words for w in ["hi", "hello", "hey", "namaste"]):
+        reply = (
+            "Hello! Welcome to ClimateRisk AI. I can explain all project "
+            "modules, climate hazards, forecasts, Digital Twin, vulnerability, "
+            "alerts and community preparedness. Ask me anything!"
+        )
+
+    elif any(x in question for x in ["explain everything", "explain all", "sab ke baare", "sb ke baare", "all modules"]):
+        reply = (
+            "ClimateRisk AI is a climate risk and community resilience platform.\n\n"
+            "1. Dashboard: Overall climate information and risk summary.\n"
+            "2. AI Risk Prediction: Estimates flood, heatwave and cyclone risks.\n"
+            "3. Climate Risk Map: Displays geographical climate risk information.\n"
+            "4. Digital Twin: Tests hypothetical weather scenarios.\n"
+            "5. Vulnerability Analysis: Studies population, houses, schools, hospitals and roads.\n"
+            "6. Alerts & Warnings: Displays available risk information and advisory status.\n"
+            "7. Community Preparedness: Provides safety guidance and incident reporting.\n"
+            "8. Ask Climate AI: Answers questions about climate risks and the project."
+        )
+
+    elif any(x in question for x in ["7-day", "7 day", "forecast", "seven day"]):
+        reply = (
+            "The 7-day forecast uses upcoming weather information to estimate "
+            "climate-related risks. Rainfall, temperature, wind and humidity "
+            "can influence the estimates. Actual results depend on available "
+            "forecast data and model coverage. These estimates are not official warnings."
+        )
+
+    elif "flood" in question:
+        reply = (
+            "Flood risk can increase due to heavy rainfall, overflowing rivers, "
+            "poor drainage and local geography. The platform estimates flood "
+            "risk using available weather and model data. Avoid flooded roads "
+            "and follow official local authority warnings."
+        )
+
+    elif "heatwave" in question or "heat wave" in question or "temperature" in question:
+        reply = (
+            "Heatwave risk is associated with high temperature and prolonged "
+            "heat exposure. Stay hydrated, avoid direct sunlight during peak "
+            "heat and follow official weather advisories."
+        )
+
+    elif "cyclone" in question:
+        reply = (
+            "Cyclone risk depends on atmospheric and ocean conditions. The "
+            "platform includes a cyclone risk module, but its estimate may "
+            "show N/A when validated model data is insufficient. Follow IMD warnings."
+        )
+
+    elif any(x in question for x in ["digital twin", "simulation", "simulate"]):
+        reply = (
+            "Digital Twin Simulation allows users to test hypothetical weather "
+            "conditions by changing rainfall, temperature, wind speed and "
+            "humidity. It shows how these changes affect experimental climate "
+            "risk estimates."
+        )
+
+    elif any(x in question for x in ["vulnerability", "kutcha", "population", "hospital", "school", "road exposure"]):
+        reply = (
+            "Vulnerability Analysis studies how exposed a community is to "
+            "climate hazards. It considers population, children, elderly people, "
+            "kutcha houses, hospitals, schools and roads. The score is a "
+            "prototype screening indicator, not an official classification."
+        )
+
+    elif any(x in question for x in ["alert", "warning", "advisory", "imd"]):
+        reply = (
+            "Alerts & Warnings helps users understand available hazard "
+            "information, risk changes and government advisory status. "
+            "Official IMD advisory integration must be connected separately. "
+            "Always verify warnings with official authorities."
+        )
+
+    elif any(x in question for x in ["prepare", "preparedness", "safety", "protection", "safe"]):
+        reply = (
+            "Climate preparedness tips:\n"
+            "1. Follow official weather warnings.\n"
+            "2. Keep drinking water and emergency supplies ready.\n"
+            "3. Avoid flooded roads and moving floodwater.\n"
+            "4. Avoid direct sunlight during extreme heat.\n"
+            "5. Keep emergency contacts accessible.\n"
+            "6. Follow local evacuation instructions."
+        )
+
+    elif any(x in question for x in ["map", "gis", "geographical"]):
+        reply = (
+            "Climate Risk Map uses geographical information to display "
+            "climate risk for selected locations. GIS helps connect location "
+            "information with climate and hazard data."
+        )
+
+    elif any(x in question for x in ["model", "machine learning", "ai", "algorithm"]):
+        reply = (
+            "The platform uses machine learning models to estimate selected "
+            "climate hazards from available weather-related data. Model "
+            "performance depends on training data and validation. These are "
+            "experimental estimates, not guaranteed disaster probabilities."
+        )
+
+    elif any(x in question for x in ["location", "india", "state", "district", "city", "town"]):
+        reply = (
+            "ClimateRisk AI is designed to analyse selected locations through "
+            "state, district and city/town selection. Select a location and "
+            "load its available climate analysis to see location-specific results. "
+            "I can also explain climate risks generally without a selected location."
+        )
+
+    else:
+        reply = (
+            "I can help with ClimateRisk AI and climate-related topics. "
+            "You can ask about flood, heatwave, cyclone, 7-day forecast, "
+            "Digital Twin, GIS maps, vulnerability, alerts, preparedness, "
+            "machine learning or any project module."
+        )
+
+    return jsonify({"success": True, "reply": reply})
 @app.route("/api/digital-twin/simulate", methods=["POST", "OPTIONS"])
 def simulate_digital_twin():
     if request.method == "OPTIONS":
@@ -740,6 +1804,7 @@ def predict_risks(forecast):
     windiest_index = int(np.argmax(winds))
     return {
         "forecast_dates": [row["date"] for row in forecast],
+        "daily_predictions": daily_predictions,
         "risks": risks,
         "factors": [
             {
