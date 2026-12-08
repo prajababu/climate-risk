@@ -173,6 +173,42 @@ app.session_interface = SQLiteSessionInterface()
 
 init_auth_db()
 
+def setup_deployment_admin():
+    admin_name = os.environ.get("CLIMATERISK_ADMIN_NAME", "").strip()
+    admin_email = os.environ.get("CLIMATERISK_ADMIN_EMAIL", "").strip()
+    admin_phone = os.environ.get("CLIMATERISK_ADMIN_PHONE", "").strip()
+    admin_password = os.environ.get("CLIMATERISK_ADMIN_PASSWORD", "")
+
+    values = [admin_name, admin_email, admin_phone, admin_password]
+
+    if not any(values):
+        return
+
+    if not all(values):
+        raise RuntimeError("All four deployment Admin variables are required.")
+
+    with get_connection() as conn:
+        existing_admin = conn.execute(
+            "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"
+        ).fetchone()
+
+    if existing_admin:
+        return
+
+    success, message = create_admin_user(
+        admin_name,
+        admin_email,
+        admin_phone,
+        admin_password,
+        admin_password,
+    )
+
+    if not success:
+        raise RuntimeError("Deployment Admin setup failed: " + message)
+
+
+setup_deployment_admin()
+
 models = None
 model_metadata = None
 model_load_error = None
