@@ -71,160 +71,7 @@ FRONTEND_DIR = ROOT.parent / "frontend"
 MODEL_PATH = ROOT / "models" / "climate_risk_models.joblib"
 METADATA_PATH = ROOT / "models" / "model_metadata.json"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-# Forecast cache and request protection
-FORECAST_CACHE_SECONDS = 30 * 60
-FORECAST_FAILURE_COOLDOWN_SECONDS = 5 * 60
-
-forecast_cache = {}
-forecast_failure_cache = {}
-forecast_request_locks = {}
-forecast_cache_lock = threading.Lock()
-NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
-GEOCODING_MIN_INTERVAL_SECONDS = 1.1
-GEOCODING_CACHE_SECONDS = 24 * 60 * 60
-FEATURES = [
-    "temperature_2m_max_c",
-    "relative_humidity_2m_mean_pct",
-    "precipitation_sum_mm",
-    "wind_speed_10m_max_kmh",
-    "elevation_m",
-]
-FEATURE_UNITS = {
-    "temperature_2m_max_c": "°C",
-    "relative_humidity_2m_mean_pct": "%",
-    "precipitation_sum_mm": "mm",
-    "wind_speed_10m_max_kmh": "km/h",
-    "elevation_m": "m",
-}
-FEATURE_LABELS = {
-    "temperature_2m_max_c": "Temperature",
-    "relative_humidity_2m_mean_pct": "Relative humidity",
-    "precipitation_sum_mm": "Rainfall",
-    "wind_speed_10m_max_kmh": "Wind speed",
-    "elevation_m": "Elevation",
-}
-HAZARDS = {
-    "flood": {
-        "name": "Flood Risk",
-        "target": "heavy-rainfall trigger",
-        "color": "#268cff",
-    },
-    "heatwave": {
-        "name": "Heatwave Risk",
-        "target": "extreme-heat trigger",
-        "color": "#ff7043",
-    },
-    "cyclone": {
-        "name": "Cyclone Risk",
-        "target": "cyclone-wind trigger",
-        "color": "#b47cff",
-    },
-}
-
-app = Flask(__name__)
-
-
-def is_production_environment():
-    return (
-        os.environ.get("CLIMATERISK_ENV", "").strip().lower() == "production" or
-        os.environ.get("FLASK_ENV", "").strip().lower() == "production"
-    )
-
-
-def get_session_secret():
-    configured_secret = os.environ.get("CLIMATERISK_SECRET_KEY", "").strip()
-    if configured_secret:
-        if len(configured_secret) < 32:
-            raise RuntimeError(
-                "CLIMATERISK_SECRET_KEY must contain at least 32 characters."
-            )
-        return configured_secret
-
-    if is_production_environment():
-        raise RuntimeError(
-            "Set CLIMATERISK_SECRET_KEY in production; do not use a local key file."
-        )
-
-    secret_path = ROOT / ".flask_secret_key"
-    try:
-        with secret_path.open("x", encoding="ascii") as secret_file:
-            secret = secrets.token_urlsafe(48)
-            secret_file.write(secret)
-            return secret
-    except FileExistsError:
-        secret = secret_path.read_text(encoding="ascii").strip()
-        if len(secret) < 32:
-            raise RuntimeError(
-                "The local Flask session secret is invalid; replace it with a "
-                "new random secret or set CLIMATERISK_SECRET_KEY."
-            )
-        return secret
-
-
-app.secret_key = get_session_secret()
-app.config.update(
-    SESSION_COOKIE_NAME="climaterisk_session",
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_PATH="/",
-    SESSION_COOKIE_SECURE=os.environ.get(
-        "CLIMATERISK_COOKIE_SECURE", ""
-    ).strip().lower() in ("1", "true", "yes"),
-    PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
-    MAX_CONTENT_LENGTH=16 * 1024,
-)
-if is_production_environment() and not app.config["SESSION_COOKIE_SECURE"]:
-    raise RuntimeError(
-        "Set CLIMATERISK_COOKIE_SECURE=true when running in production."
-    )
-app.session_interface = SQLiteSessionInterface()
-
-init_auth_db()
-
-def setup_deployment_admin():
-    admin_name = os.environ.get("CLIMATERISK_ADMIN_NAME", "").strip()
-    admin_email = os.environ.get("CLIMATERISK_ADMIN_EMAIL", "").strip()
-    admin_phone = os.environ.get("CLIMATERISK_ADMIN_PHONE", "").strip()
-    admin_password = os.environ.get("CLIMATERISK_ADMIN_PASSWORD", "")
-
-    values = [admin_name, admin_email, admin_phone, admin_password]
-
-    if not any(values):
-        return
-
-    if not all(values):
-        raise RuntimeError("All four deployment Admin variables are required.")
-
-    with get_connection() as conn:
-        existing_admin = conn.execute(
-            "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"
-        ).fetchone()
-
-    if existing_admin:
-        return
-
-    success, message = create_admin_user(
-        admin_name,
-        admin_email,
-        admin_phone,
-        admin_password,
-        admin_password,
-    )
-
-    if not success:
-        raise RuntimeError("Deployment Admin setup failed: " + message)
-
-
-setup_deployment_admin()
-
-models = None
-model_metadata = None
-model_load_error = None
-geocoding_lock = threading.Lock()
-geocoding_cache = {}
-last_geocoding_request_at = 0.0
-
-
+# Forecast cache and 
 def load_model():
     global models, model_metadata, model_load_error
     if models is not None:
@@ -1731,18 +1578,26 @@ def fetch_forecast(latitude, longitude):
         # Check successful cache
         with forecast_cache_lock:
             cached = forecast_cache.get(cache_key)
+            cached_rows = (
+                [dict(row) for row in cached["rows"]]
+                if cached else None
+            )
+
             if (
-                cached
-                and time.monotonic() - cached["stored_at"]
-                < FORECAST_CACHE_SECONDS
+               cached
+               and time.monotonic() - cached["stored_at"]
+               < FORECAST_CACHE_SECONDS
             ):
-                return [dict(row) for row in cached["rows"]]
+               return cached_rows
 
             # Check whether this location is in failure cooldown
             failure = forecast_failure_cache.get(cache_key)
             if failure and time.monotonic() < failure["retry_after"]:
-                raise RuntimeError(failure["message"])
+                if cached_rows is not None:
+                    app.logger.warning("Using cached forecast during API cooldown.")
+                    return cached_rows
 
+                raise RuntimeError(failure["message"])
             # Expired failure can be removed
             if failure:
                 forecast_failure_cache.pop(cache_key, None)
@@ -1789,6 +1644,12 @@ def fetch_forecast(latitude, longitude):
                         ),
                         "message": message,
                     }
+                if cached_rows is not None:
+                    app.logger.warning(
+                        "Open-Meteo rate limit reached. Using cached forecast."
+                    )
+                    return cached_rows
+
                 raise RuntimeError(message) from error
 
             raise
