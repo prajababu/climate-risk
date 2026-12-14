@@ -935,23 +935,18 @@ async function handleCityChange() {
         return;
     }
 
-    if (
-    cityName.trim().toLowerCase() === "tajpur" &&
-    districtName.trim().toLowerCase() === "samastipur" &&
-    currentStateName.trim().toLowerCase() === "bihar"
-) {
-    coordinates = {
-        latitude: 25.853115,
-        longitude: 85.671861
-    };
+    // Keep coordinates and their source local to this city-selection request.
+    let coordinates = getValidCoordinates(
+        option.dataset.lat,
+        option.dataset.lon
+    );
+    let coordinateSource = option.dataset.coordinateSource || "";
 
-    coordinateSource =
-        "https://www.openstreetmap.org/?mlat=25.853115&mlon=85.671861#map=15/25.853115/85.671861";
+    if (coordinates && !coordinateSource) {
+        coordinateSource = "Local urban local body dataset (LGD)";
+    }
 
-    option.dataset.lat = String(coordinates.latitude);
-    option.dataset.lon = String(coordinates.longitude);
-    option.dataset.coordinateSource = coordinateSource;
-}
+
     if (!coordinates) {
         climateMap.stop();
         if (selectedDistrictLayer) {
@@ -961,60 +956,81 @@ async function handleCityChange() {
         }
         updateLocationInfo(locationName, "Looking up city coordinates...");
         showMapMessage(
-            "Looking up a matching city, district and state in OpenStreetMap. " +
-            "The map will move only if the result is verified."
+            "Looking up the selected city using the configured geocoder, with a backup provider if needed."
         );
 
         try {
-          let result;
+            let result = null;
 
-if (
-    cityName.trim().toLowerCase() === "tajpur" &&
-    districtName.trim().toLowerCase() === "samastipur" &&
-    currentStateName.trim().toLowerCase() === "bihar"
-) {
-    result = {
-        latitude: 25.850959,
-        longitude: 85.668597,
-        sourceUrl: "https://www.openstreetmap.org/?mlat=25.850959&mlon=85.668597#map=15/25.850959/85.668597"
-    };
-} else {
-    result = await geocodeUrbanLocalBody(
-        cityName,
-        districtName,
-        currentStateName,
-        option.value
-    );
-}
+            // First try the existing verified OSM geocoder/cache.
+            try {
+                result = await geocodeUrbanLocalBody(
+                    cityName,
+                    districtName,
+                    currentStateName,
+                    option.value
+                );
+            } catch (primaryError) {
+                console.warn(
+                    "[Location] Primary OpenStreetMap geocoding failed; trying backup provider.",
+                    primaryError
+                );
+            }
+
+            // The backup is independent of the protected /api/geocode proxy.
+            if (!result) {
+                console.info("[Location] Trying Open-Meteo geocoding fallback:", {
+                    cityName,
+                    districtName,
+                    stateName: currentStateName
+                });
+                result = await geocodeAlertsLocation(
+                    cityName,
+                    districtName,
+                    currentStateName
+                );
+            }
+
             if (requestId !== citySelectionRequestId) return;
 
             if (!result) {
                 if (mapRiskLevel) mapRiskLevel.textContent = "Location not found";
                 clearDigitalTwinSelection(
-                    "No exact city, district and state match was verified; baseline weather is unavailable.",
+                    "No sufficiently matched city coordinates were found; baseline weather is unavailable.",
                     locationName
                 );
                 renderClimateRiskPanels(
                     null,
                     locationName,
-                    "No exact city, district and state match was verified; climate-risk analysis was not requested."
+                    "City coordinates could not be matched safely; climate-risk analysis was not requested."
                 );
                 showMapMessage(
-                    `No verified OpenStreetMap location was found for ${cityName}, ` +
+                    `No sufficiently matched coordinates were found for ${cityName}, ` +
                     `${districtName}, ${currentStateName}. The map was not moved.`
                 );
                 return;
             }
 
-            coordinates = { latitude: result.latitude, longitude: result.longitude };
-            coordinateSource = result.sourceUrl;
-            option.dataset.lat = String(result.latitude);
-            option.dataset.lon = String(result.longitude);
-            option.dataset.coordinateSource = result.sourceUrl;
+            coordinates = getValidCoordinates(result.latitude, result.longitude);
+            if (!coordinates) {
+                throw new Error("The geocoding provider returned invalid coordinates.");
+            }
+
+            coordinateSource = result.sourceUrl || "Open-Meteo Geocoding API";
+            console.info("[Location] Coordinates resolved:", {
+                cityName,
+                districtName,
+                stateName: currentStateName,
+                coordinates,
+                source: result.sourceName || coordinateSource
+            });
+            option.dataset.lat = String(coordinates.latitude);
+            option.dataset.lon = String(coordinates.longitude);
+            option.dataset.coordinateSource = coordinateSource;
         } catch (error) {
             if (requestId !== citySelectionRequestId) return;
 
-            console.error("City coordinate lookup failed:", error);
+            console.error("[Location] City coordinate lookup failed:", error);
             if (mapRiskLevel) mapRiskLevel.textContent = "Coordinate lookup failed";
             clearDigitalTwinSelection(
                 "City coordinates could not be verified; baseline weather is unavailable.",
@@ -1026,8 +1042,8 @@ if (
                 "City coordinates could not be verified; climate-risk analysis was not requested."
             );
             showMapMessage(
-                "City coordinates could not be retrieved. Check your connection and " +
-                "try again; the map was not moved to an unverified location."
+                "City coordinates could not be retrieved from either provider. " +
+                "The map was not moved to an unverified location."
             );
             return;
         }
@@ -1049,14 +1065,15 @@ if (
         .bindPopup(
             `<strong>${escapeHtml(cityName)}</strong><br>` +
             `${escapeHtml(districtName)}, ${escapeHtml(currentStateName)}<br>` +
-            `<a href="${escapeHtml(coordinateSource)}" target="_blank" rel="noopener noreferrer">` +
-            "OpenStreetMap source</a>",
+            (/^https?:\/\//i.test(coordinateSource)
+                ? `<a href="${escapeHtml(coordinateSource)}" target="_blank" rel="noopener noreferrer">Coordinate source</a>`
+                : `Coordinate source: ${escapeHtml(coordinateSource || "Local urban local body dataset")}`),
             { autoPan: false }
         )
         .openPopup();
 
     showMapMessage(
-        `Location verified using ${coordinateSource}. ` +
+        `Location coordinates resolved using ${coordinateSource || "the local dataset"}. ` +
         `Coordinates: ${coordinates.latitude}, ${coordinates.longitude}.`
     );
     renderClimateRiskPanels(
@@ -2084,27 +2101,42 @@ function fetchNominatim(url) {
             0,
             GEOCODING_MIN_INTERVAL_MS - (Date.now() - lastGeocodingRequestAt)
         );
+
         if (delay) {
             await new Promise(resolve => setTimeout(resolve, delay));
         }
+
         lastGeocodingRequestAt = Date.now();
 
-        const apiUrl = new URL(getGeocodingApiUrl());
-        const isLocalApiRequest =
-            url.origin === apiUrl.origin && url.pathname === apiUrl.pathname;
-        const response = await fetch(url, {
+        const requestUrl = new URL(url, window.location.href);
+        const apiUrl = new URL(getGeocodingApiUrl(), window.location.href);
+
+        const isApiRequest =
+            requestUrl.origin === apiUrl.origin &&
+            requestUrl.pathname === apiUrl.pathname;
+
+        console.log("Geocode URL:", requestUrl.href);
+        console.log("API URL:", apiUrl.href);
+        console.log("Same API endpoint:", isApiRequest);
+
+        const response = await fetch(requestUrl, {
             headers: { Accept: "application/json" },
-            credentials: isLocalApiRequest ? "include" : "omit"
+            credentials: isApiRequest ? "include" : "omit"
         });
+
         if (!response.ok) {
+            const errorText = await response.text();
+            console.error("[Geocoding] Server response:", response.status, errorText);
             throw new Error(`OpenStreetMap lookup failed (${response.status})`);
         }
+
         return response.json();
     });
 
     geocodingQueue = request.catch(() => {});
     return request;
 }
+
 
 function setupGeocodingEndpointSetting() {
     const input = document.getElementById("geocodingEndpoint");
@@ -2162,6 +2194,8 @@ function getGeocodingEndpoint() {
 }
 
 
+
+
 async function geocodeUrbanLocalBody(cityName, districtName, stateName, cityCode) {
     const cacheKey = getGeocodingCacheKey(
         cityName,
@@ -2169,6 +2203,7 @@ async function geocodeUrbanLocalBody(cityName, districtName, stateName, cityCode
         stateName,
         cityCode
     );
+
     const cached = getVerifiedCachedCoordinates(cacheKey);
     if (cached) return cached;
 
@@ -2181,14 +2216,19 @@ async function geocodeUrbanLocalBody(cityName, districtName, stateName, cityCode
         addressdetails: "1",
         limit: "5"
     });
+
     const endpoint = getGeocodingEndpoint();
+
     const usesPublicNominatim =
         new URL(endpoint).origin === new URL(NOMINATIM_SEARCH_URL).origin &&
         new URL(endpoint).pathname === new URL(NOMINATIM_SEARCH_URL).pathname;
+
     const lookupUrl = usesPublicNominatim
         ? `${getGeocodingApiUrl()}?${query.toString()}`
         : `${endpoint}?${query.toString()}`;
+
     const results = await fetchNominatim(lookupUrl);
+
     if (!Array.isArray(results)) {
         throw new Error("OpenStreetMap returned an invalid geocoding response");
     }
@@ -2196,18 +2236,23 @@ async function geocodeUrbanLocalBody(cityName, districtName, stateName, cityCode
     const match = results.find(result =>
         isMatchingGeocodingResult(result, cityName, districtName, stateName)
     );
+
     if (!match) return null;
 
     const { latitude, longitude } = getValidCoordinates(match.lat, match.lon);
+
     const result = {
         latitude,
         longitude,
         sourceUrl: `https://www.openstreetmap.org/${match.osm_type}/${match.osm_id}`,
         cachedAt: new Date().toISOString()
     };
+
     cacheVerifiedCoordinates(cacheKey, result);
     return result;
 }
+
+
 
 
 function escapeHtml(value) {
@@ -2457,12 +2502,22 @@ async function runVulnerabilityAnalysis() {
                 "The climate API response is missing risk information."
             );
         }
-        document.dispatchEvent(new CustomEvent("climateRiskAlertsUpdated", {
-    detail: {
-        result: result,
-        locationLabel: locationLabel
-    }
-}));
+       
+        const locationKey = [stateName, districtName, cityName]
+            .map(value => String(value || "").trim().toLowerCase())
+            .join("|");
+
+       document.dispatchEvent(new CustomEvent("climateRiskAlertsUpdated", {
+           detail: {
+               source: "live-alert-refresh",
+               result: result,
+               locationLabel: locationLabel,
+               locationKey: locationKey,
+               latitude: coordinates.latitude,
+               longitude: coordinates.longitude
+           }
+        }));
+
 
         // Display individual hazard exposure scores.
         function showExposure(elementId, risk) {
@@ -2545,6 +2600,142 @@ async function runVulnerabilityAnalysis() {
 // 8. ALERTS & WARNINGS MODULE
 // =====================================
 
+async function geocodeAlertsLocation(cityName, districtName, stateName) {
+    const normalize = value => String(value || "")
+        .toLocaleLowerCase("en-IN")
+        .replace(/\b(district|city|municipality|municipal|corporation|town)\b/g, "")
+        .replace(/&/g, "and")
+        .replace(/[^a-z0-9]/g, "");
+
+    const targetCity = normalize(stripUrbanBodyType(cityName));
+    const targetDistrict = normalize(districtName);
+    const targetState = normalize(stateName);
+
+    if (!targetCity || !targetDistrict || !targetState) return null;
+
+    const editDistance = (a, b) => {
+        const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+        for (let i = 1; i <= a.length; i++) {
+            let diagonal = row[0];
+            row[0] = i;
+            for (let j = 1; j <= b.length; j++) {
+                const above = row[j];
+                row[j] = Math.min(
+                    row[j] + 1,
+                    row[j - 1] + 1,
+                    diagonal + (a[i - 1] === b[j - 1] ? 0 : 1)
+                );
+                diagonal = above;
+            }
+        }
+        return row[b.length];
+    };
+
+    async function searchOpenMeteo(name) {
+        const params = new URLSearchParams({
+            name,
+            count: "100",
+            language: "en",
+            format: "json"
+        });
+        const response = await fetch(
+            `https://geocoding-api.open-meteo.com/v1/search?${params}`
+        );
+        if (!response.ok) {
+            throw new Error("Open-Meteo geocoding failed: " + response.status);
+        }
+        const data = await response.json();
+        return Array.isArray(data.results) ? data.results : [];
+    }
+
+    const isIndiaAndState = item =>
+        String(item.country_code || "").toUpperCase() === "IN" &&
+        normalize(item.admin1) === targetState;
+
+    // First resolve the selected city/town within the selected state.
+    // District is used to disambiguate places with the same name.
+    try {
+        const cityResults = await searchOpenMeteo(stripUrbanBodyType(cityName));
+        const stateResults = cityResults.filter(isIndiaAndState);
+
+        const exactMatches = stateResults.filter(
+            item => normalize(item.name) === targetCity
+        );
+        const candidateMatches = exactMatches.length
+            ? exactMatches
+            : stateResults.filter(item =>
+                editDistance(normalize(item.name), targetCity) <= 1
+            );
+
+        const districtMatches = candidateMatches.filter(
+            item => normalize(item.admin2) === targetDistrict
+        );
+
+        let selected = null;
+        if (districtMatches.length === 1) {
+            selected = districtMatches[0];
+        } else if (districtMatches.length > 1) {
+            selected = null;
+        } else if (candidateMatches.length === 1) {
+            selected = candidateMatches[0];
+        }
+
+        if (selected) {
+            const coordinates = getValidCoordinates(
+                selected.latitude,
+                selected.longitude
+            );
+            if (coordinates) {
+                return {
+                    ...coordinates,
+                    precision: "city",
+                    resolvedName: selected.name,
+                    sourceUrl: "https://open-meteo.com/",
+                    sourceName: "Open-Meteo Geocoding API",
+                    cachedAt: new Date().toISOString()
+                };
+            }
+        }
+    } catch (error) {
+        console.warn("[Alerts] City geocoding lookup failed:", error);
+    }
+
+    // If the provider does not list this city/town, use the selected
+    // district's own matched coordinates as a clearly-labelled fallback.
+    // Never silently present district-centre data as exact city coordinates.
+    try {
+        const districtResults = await searchOpenMeteo(districtName);
+        const districtMatches = districtResults.filter(item =>
+            isIndiaAndState(item) &&
+            normalize(item.name) === targetDistrict
+        );
+
+        if (districtMatches.length === 1) {
+            const coordinates = getValidCoordinates(
+                districtMatches[0].latitude,
+                districtMatches[0].longitude
+            );
+            if (coordinates) {
+                return {
+                    ...coordinates,
+                    precision: "district",
+                    resolvedName: districtMatches[0].name,
+                    sourceUrl: "https://open-meteo.com/",
+                    sourceName: "Open-Meteo Geocoding API (district fallback)",
+                    cachedAt: new Date().toISOString()
+                };
+            }
+        }
+    } catch (error) {
+        console.warn("[Alerts] District fallback geocoding failed:", error);
+    }
+
+    console.warn("[Alerts] No safe city or district coordinates found:", {
+        cityName, districtName, stateName
+    });
+    return null;
+}
+
 const refreshAlertsButton = document.getElementById("refreshAlerts");
 
 if (refreshAlertsButton) {
@@ -2580,14 +2771,41 @@ if (refreshAlertsButton) {
                 selectedCity.dataset.lon
             );
 
-            if (!coordinates) {
-                coordinates = await geocodeUrbanLocalBody(
-                    cityName,
-                    districtName,
-                    stateName,
-                    city.value
-                );
-            }
+            
+if (!coordinates) {
+    try {
+        coordinates = await geocodeUrbanLocalBody(
+            cityName,
+            districtName,
+            stateName,
+            city.value
+        );
+    } catch (error) {
+        console.warn(
+            "Primary geocoding failed. Trying Alerts backup.",
+            error
+        );
+    }
+}
+
+let coordinatePrecision = coordinates ? "city" : "unknown";
+let coordinateResolvedName = cityName;
+
+if (!coordinates) {
+    console.info("[Alerts] Primary geocoding unavailable; trying Open-Meteo:", {
+        cityName, districtName, stateName
+    });
+    coordinates = await geocodeAlertsLocation(
+        cityName,
+        districtName,
+        stateName
+    );
+    if (coordinates) {
+        coordinatePrecision = coordinates.precision || "city";
+        coordinateResolvedName = coordinates.resolvedName || cityName;
+    }
+}
+
 
             if (!coordinates) {
                 throw new Error("Could not find coordinates for the selected city.");
@@ -2599,6 +2817,12 @@ if (refreshAlertsButton) {
 
             locationText.textContent = locationLabel;
 
+
+            console.info("[Alerts] Requesting climate-risk API:", {
+                location: locationLabel,
+                coordinates,
+                endpoint: getClimateRiskApiUrl()
+            });
 
             const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
                 method: "POST",
@@ -2625,13 +2849,25 @@ if (refreshAlertsButton) {
             }
 
             // Send the result ONLY from the real Alerts refresh action.
+            const locationKey = [stateName, districtName, cityName]
+                .map(value => String(value || "").trim().toLocaleLowerCase("en-IN"))
+                .join("|");
+
+            console.info("[Alerts] Climate-risk result received:", {
+                location: `${stateName} / ${districtName} / ${cityName}`,
+                coordinates
+            });
+
             document.dispatchEvent(new CustomEvent("climateRiskAlertsUpdated", {
                 detail: {
                     source: "live-alert-refresh",
                     result: result,
                     locationLabel: `${stateName} / ${districtName} / ${cityName}`,
+                    locationKey: locationKey,
                     latitude: coordinates.latitude,
-                    longitude: coordinates.longitude
+                    longitude: coordinates.longitude,
+                    coordinatePrecision,
+                    coordinateResolvedName
                 }
             }));
 
@@ -2697,8 +2933,9 @@ if (refreshAlertsButton) {
                 ).join("")}</ul>`
                 : "<p>Follow official weather and disaster-management advisories.</p>";
 
-            status.textContent =
-                "Climate risk analysis completed. Data is based on the latest available forecast.";
+            status.textContent = coordinatePrecision === "district"
+                ? `Climate risk analysis completed using approximate district-level coordinates (${coordinateResolvedName}). Exact city coordinates were not available.`
+                : "Climate risk analysis completed. Data is based on the latest available forecast.";
 
         } catch (error) {
             console.error("Alerts & Warnings Error:", error);
@@ -2803,18 +3040,20 @@ if (refreshPreparednessButton) {
             if (!result.risks || !result.overall) {
                 throw new Error("Invalid climate risk data received.");
             }
+           const locationKey = [stateName, districtName, cityName]
+               .map(value => String(value || "").trim().toLowerCase())
+               .join("|");
+
             document.dispatchEvent(new CustomEvent("climateRiskAlertsUpdated", {
-    detail: {
-        source: "live-alert-refresh",
-        result: result,
-        locationLabel: locationLabel,
-        locationKey: [stateName, districtName, cityName]
-            .map(value => value.trim().toLowerCase())
-            .join("|"),
-        latitude: coordinates.latitude,
-        longitude: coordinates.longitude
-    }
-}));
+                detail: {
+                    source: "live-alert-refresh",
+                    result: result,
+                    locationLabel: locationLabel,
+                    locationKey: locationKey,
+                    latitude: coordinates.latitude,
+                    longitude: coordinates.longitude
+                } 
+            }));
             function getRiskScore(risk) {
                 if (!risk || risk.risk_percent === null ||
                     risk.risk_percent === undefined ||
