@@ -77,7 +77,39 @@ app.config["SECRET_KEY"] = os.environ.get(
 )
 # Initialize authentication database tables
 init_auth_db()
+# One-time Admin promotion using Render environment variables
+bootstrap_email = os.environ.get(
+    "CLIMATERISK_BOOTSTRAP_ADMIN_EMAIL", ""
+).strip().lower()
+bootstrap_token = os.environ.get(
+    "CLIMATERISK_BOOTSTRAP_ADMIN_TOKEN", ""
+).strip()
 
+if bootstrap_email and len(bootstrap_token) >= 32:
+    with get_connection() as conn:
+        existing_admin = conn.execute(
+            "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1"
+        ).fetchone()
+
+        if not existing_admin:
+            user = conn.execute(
+                "SELECT id FROM users WHERE email = ? COLLATE NOCASE",
+                (bootstrap_email,),
+            ).fetchone()
+
+            if user:
+                conn.execute("""
+                    UPDATE users
+                    SET role = 'admin',
+                        status = 'approved',
+                        access_enabled = 1,
+                        permissions = ?
+                    WHERE id = ?
+                """, (
+                    json.dumps(list(AVAILABLE_PERMISSIONS)),
+                    user["id"],
+                ))
+                app.logger.info("Existing account promoted to Admin.")
 ROOT = Path(__file__).resolve().parent
 FRONTEND_DIR = ROOT.parent / "frontend"
 MODEL_PATH = ROOT / "models" / "climate_risk_models.joblib"
