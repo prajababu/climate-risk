@@ -65,12 +65,35 @@ else:
         update_user_profile,
         write_audit_log,
     )
+    # =====================================
+# FLASK APPLICATION INITIALIZATION
+# =====================================
 
+app = Flask(__name__)
+
+app.config["SECRET_KEY"] = os.environ.get(
+    "FLASK_SECRET_KEY",
+    "local-development-only-change-this"
+)
 ROOT = Path(__file__).resolve().parent
 FRONTEND_DIR = ROOT.parent / "frontend"
 MODEL_PATH = ROOT / "models" / "climate_risk_models.joblib"
 METADATA_PATH = ROOT / "models" / "model_metadata.json"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+
+# OpenStreetMap geocoding configuration
+NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+
+GEOCODING_CACHE_SECONDS = 86400
+GEOCODING_MIN_INTERVAL_SECONDS = 1.0
+
+geocoding_cache = {}
+geocoding_lock = threading.Lock()
+last_geocoding_request_at = 0.0
+
+models = None
+model_metadata = None
+model_load_error = None
 # Forecast cache and 
 def load_model():
     global models, model_metadata, model_load_error
@@ -1010,9 +1033,14 @@ def serve_frontend(path):
     return send_from_directory(str(FRONTEND_DIR), requested)
 
 
+
 @app.route("/api/health", methods=["GET"])
 def health():
-    ready = load_model()
+    return jsonify({
+        "status": "running",
+        "model_available": models is not None
+    }), 200
+
     return jsonify({
         "status": "ready" if ready else "model_not_trained",
         "model_available": ready,
