@@ -75,6 +75,9 @@ app.config["SECRET_KEY"] = os.environ.get(
     "FLASK_SECRET_KEY",
     "local-development-only-change-this"
 )
+# Initialize authentication database tables
+init_auth_db()
+
 ROOT = Path(__file__).resolve().parent
 FRONTEND_DIR = ROOT.parent / "frontend"
 MODEL_PATH = ROOT / "models" / "climate_risk_models.joblib"
