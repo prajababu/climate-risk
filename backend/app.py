@@ -271,18 +271,44 @@ CLIMATE_RISK_API_PERMISSIONS = {
 @app.before_request
 def enforce_api_access():
     if request.method not in ("GET", "HEAD", "OPTIONS", "TRACE"):
-        expected_token = session.get("_csrf_token")
-        supplied_token = request.headers.get("X-CSRF-Token", "")
-        if (
-            not isinstance(expected_token, str) or
-            not supplied_token or
-            not hmac.compare_digest(expected_token, supplied_token)
-        ):
-            return jsonify({
-                "success": False,
-                "message": "Your security token is missing or expired. Refresh and try again.",
-                "error": "CSRF token missing or invalid.",
-            }), 403
+        # Login starts a new authenticated session, so it must not depend on
+        # a pre-login session CSRF token that may be stale in the browser.
+        # Keep login CSRF protection by accepting only same-host or explicitly
+        # configured application origins.
+        if request.path == "/api/auth/login":
+            origin = request.headers.get("Origin", "")
+            if origin:
+                try:
+                    origin_host = urlsplit(origin).hostname
+                    request_host = urlsplit(request.host_url).hostname
+                except ValueError:
+                    origin_host = None
+                    request_host = None
+                if (
+                    not origin_host or
+                    (
+                        origin_host != request_host and
+                        not is_allowed_auth_origin(origin)
+                    )
+                ):
+                    return jsonify({
+                        "success": False,
+                        "message": "Login request origin is not allowed.",
+                        "error": "Invalid login origin.",
+                    }), 403
+        else:
+            expected_token = session.get("_csrf_token")
+            supplied_token = request.headers.get("X-CSRF-Token", "")
+            if (
+                not isinstance(expected_token, str) or
+                not supplied_token or
+                not hmac.compare_digest(expected_token, supplied_token)
+            ):
+                return jsonify({
+                    "success": False,
+                    "message": "Your security token is missing or expired. Refresh and try again.",
+                    "error": "CSRF token missing or invalid.",
+                }), 403
 
     if request.method == "OPTIONS":
         return None
