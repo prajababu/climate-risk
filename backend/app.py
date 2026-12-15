@@ -29,6 +29,7 @@ if __package__:
         authenticate_user,
         create_admin_user,
         create_password_reset_token,
+        recover_admin_account,
         discard_password_reset_token,
         get_connection,
         init_auth_db,
@@ -51,6 +52,7 @@ else:
         authenticate_user,
         create_admin_user,
         create_password_reset_token,
+        recover_admin_account,
         discard_password_reset_token,
         get_connection,
         init_auth_db,
@@ -75,42 +77,47 @@ app.config["SECRET_KEY"] = os.environ.get(
     "FLASK_SECRET_KEY",
     "local-development-only-change-this"
 )
+
+# Use the SQLite-backed server-side session store required by session.regenerate().
+app.session_interface = SQLiteSessionInterface()
+
 # Initialize authentication database tables
 init_auth_db()
 
-# One-time Admin account promotion
+# One-time Admin account recovery. Remove the bootstrap environment variables
+# from the hosting dashboard immediately after successful recovery.
 bootstrap_email = os.environ.get(
     "CLIMATERISK_BOOTSTRAP_ADMIN_EMAIL", ""
-).strip().lower()
-
+).strip()
 bootstrap_token = os.environ.get(
     "CLIMATERISK_BOOTSTRAP_ADMIN_TOKEN", ""
 ).strip()
 
 if bootstrap_email and len(bootstrap_token) >= 32:
-    with get_connection() as conn:
-        user = conn.execute(
-            "SELECT id FROM users WHERE email = ? COLLATE NOCASE",
-            (bootstrap_email,),
-        ).fetchone()
-
-        if user:
-            conn.execute("""
-                UPDATE users
-                SET role = 'admin',
-                    status = 'approved',
-                    access_enabled = 1,
-                    permissions = ?
-                WHERE id = ?
-            """, (
-                json.dumps(list(AVAILABLE_PERMISSIONS)),
-                user["id"],
-            ))
-            app.logger.info("BOOTSTRAP: Existing account promoted.")
+    bootstrap_name = os.environ.get(
+        "CLIMATERISK_BOOTSTRAP_ADMIN_NAME", ""
+    ).strip()
+    bootstrap_phone = os.environ.get(
+        "CLIMATERISK_BOOTSTRAP_ADMIN_PHONE", ""
+    ).strip()
+    bootstrap_password = os.environ.get(
+        "CLIMATERISK_BOOTSTRAP_ADMIN_PASSWORD", ""
+    )
+    if bootstrap_name and bootstrap_phone and bootstrap_password:
+        recovered, recovery_message = recover_admin_account(
+            bootstrap_email,
+            bootstrap_name,
+            bootstrap_phone,
+            bootstrap_password,
+        )
+        if recovered:
+            app.logger.warning("BOOTSTRAP: %s", recovery_message)
         else:
-            app.logger.warning("BOOTSTRAP: Account not found in database.")
+            app.logger.error("BOOTSTRAP: %s", recovery_message)
+    else:
+        app.logger.error("BOOTSTRAP: Admin recovery details are incomplete.")
 else:
-    app.logger.warning("BOOTSTRAP: Environment variables missing or invalid.")
+    app.logger.info("BOOTSTRAP: Admin recovery is not enabled.")
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND_DIR = ROOT.parent / "frontend"
