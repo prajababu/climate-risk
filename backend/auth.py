@@ -224,7 +224,7 @@ class SQLiteSessionInterface(SessionInterface):
         # set_cookie omits the Path attribute, causing browsers to default the
         # cookie to /api/auth when login is called from /api/auth/login. That
         # prevents the same session cookie from being sent to /api/admin routes.
-        cookie_path = app.get_cookie_path()
+        cookie_path = app.config.get("SESSION_COOKIE_PATH") or "/"
         session_hash = sha256(session.sid.encode("ascii")).hexdigest()
         with get_connection() as conn:
             if session.old_sid:
