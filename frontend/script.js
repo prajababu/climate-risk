@@ -3248,23 +3248,40 @@ async function requestApi(url, method, payload, extraHeaders) {
         credentials: "include",
         headers
     };
-    if (!["GET", "HEAD", "OPTIONS", "TRACE"].includes(normalizedMethod)) {
-        headers.set("X-CSRF-Token", await ensureCsrfToken());
-    }
+    const changesData = !["GET", "HEAD", "OPTIONS", "TRACE"].includes(normalizedMethod);
     if (payload !== undefined) {
         headers.set("Content-Type", "application/json");
         options.body = JSON.stringify(payload);
     }
-    const response = await fetch(url, options);
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.toLowerCase().includes("application/json")) {
-        throw new Error(
-            `API returned HTTP ${response.status} with an unexpected response type.`
-        );
-    }
-    const result = await response.json();
-    if (result.csrf_token) csrfToken = result.csrf_token;
-    if (!response.ok) {
+
+    // Refresh a stale CSRF token once. The server rejects invalid CSRF tokens
+    // before the requested route runs, so retrying this specific response is safe.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (changesData) {
+            if (attempt > 0) csrfToken = "";
+            headers.set("X-CSRF-Token", await ensureCsrfToken());
+        }
+
+        const response = await fetch(url, options);
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().includes("application/json")) {
+            throw new Error(
+                `API returned HTTP ${response.status} with an unexpected response type.`
+            );
+        }
+
+        const result = await response.json();
+        if (result.csrf_token) csrfToken = result.csrf_token;
+
+        if (response.ok) return result;
+
+        const isCsrfFailure = response.status === 403 &&
+            result.error === "CSRF token missing or invalid.";
+        if (isCsrfFailure && attempt === 0 && changesData) {
+            csrfToken = "";
+            continue;
+        }
+
         const error = new Error(
             result.message || result.error ||
             `Request failed (${response.status}).`
@@ -3273,7 +3290,8 @@ async function requestApi(url, method, payload, extraHeaders) {
         error.result = result;
         throw error;
     }
-    return result;
+
+    throw new Error("The security token could not be refreshed. Please try again.");
 }
 
 function requestAuthApi(endpoint, method, payload) {
