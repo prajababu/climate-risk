@@ -345,6 +345,63 @@ def create_admin_user(full_name, email, phone, password, confirm_password):
         return False, "Email address or phone number is already registered."
 
 
+
+def recover_admin_account(email, full_name, phone, password):
+    """Recover the configured Admin account without replacing another Admin."""
+    normalized_email = normalize_email(email)
+    if not normalized_email:
+        return False, "Bootstrap Admin email is invalid."
+    if not validate_password(password):
+        return False, "Bootstrap Admin password must contain 12–128 characters."
+
+    permissions = json.dumps(list(AVAILABLE_PERMISSIONS))
+    password_hash = generate_password_hash(password)
+
+    try:
+        with get_connection() as conn:
+            user = conn.execute(
+                "SELECT id FROM users WHERE email = ? COLLATE NOCASE",
+                (normalized_email,),
+            ).fetchone()
+            other_admin = conn.execute(
+                "SELECT id FROM users WHERE role = 'admin' AND id != ?",
+                (user["id"] if user else -1,),
+            ).fetchone()
+            if other_admin:
+                return False, "A different Admin account already exists; no account was changed."
+
+            if user:
+                conn.execute("""
+                    UPDATE users
+                    SET password_hash = ?, role = 'admin', status = 'approved',
+                        access_enabled = 1, permissions = ?
+                    WHERE id = ?
+                """, (password_hash, permissions, user["id"]))
+                conn.execute(
+                    "DELETE FROM server_sessions WHERE user_id = ?",
+                    (user["id"],),
+                )
+                return True, "Existing Admin account recovered."
+            
+            values, error = validate_registration(
+                full_name, normalized_email, phone, password, password
+            )
+            if error:
+                return False, error
+            full_name, normalized_email, phone, password = values
+            conn.execute("""
+                INSERT INTO users
+                    (full_name, email, phone, password_hash, role, status,
+                     access_enabled, permissions)
+                VALUES (?, ?, ?, ?, 'admin', 'approved', 1, ?)
+            """, (
+                full_name, normalized_email, phone,
+                generate_password_hash(password), permissions,
+            ))
+        return True, "Admin account created and approved."
+    except sqlite3.IntegrityError:
+        return False, "The configured phone number is already registered to another account."
+
 def normalize_email(email):
     if not isinstance(email, str):
         return None
