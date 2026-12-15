@@ -138,7 +138,56 @@ last_geocoding_request_at = 0.0
 models = None
 model_metadata = None
 model_load_error = None
-# Forecast cache and 
+
+# Model feature schema and hazard definitions shared with the saved model bundle.
+FEATURES = [
+    "temperature_2m_max_c",
+    "relative_humidity_2m_mean_pct",
+    "precipitation_sum_mm",
+    "wind_speed_10m_max_kmh",
+    "elevation_m",
+]
+
+FEATURE_UNITS = {
+    "temperature_2m_max_c": "°C",
+    "relative_humidity_2m_mean_pct": "%",
+    "precipitation_sum_mm": "mm",
+    "wind_speed_10m_max_kmh": "km/h",
+    "elevation_m": "m",
+}
+
+FEATURE_LABELS = {
+    "temperature_2m_max_c": "Maximum temperature",
+    "relative_humidity_2m_mean_pct": "Relative humidity",
+    "precipitation_sum_mm": "Rainfall",
+    "wind_speed_10m_max_kmh": "Wind speed",
+    "elevation_m": "Elevation",
+}
+
+HAZARDS = {
+    "flood": {
+        "name": "Flood",
+        "color": "#22D3EE",
+    },
+    "heatwave": {
+        "name": "Heatwave",
+        "color": "#F59E0B",
+    },
+    "cyclone": {
+        "name": "Cyclone",
+        "color": "#818CF8",
+    },
+}
+
+# Forecast cache and request coordination.
+FORECAST_CACHE_SECONDS = 30 * 60
+FORECAST_FAILURE_COOLDOWN_SECONDS = 5 * 60
+forecast_cache = {}
+forecast_failure_cache = {}
+forecast_cache_lock = threading.Lock()
+forecast_request_locks = {}
+
+
 def load_model():
     global models, model_metadata, model_load_error
     if models is not None:
