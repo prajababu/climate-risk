@@ -78,6 +78,16 @@ app.config["SECRET_KEY"] = os.environ.get(
     "local-development-only-change-this"
 )
 
+# Make the authentication cookie settings explicit for the deployed HTTPS app.
+# Keep Secure disabled for local HTTP development, and enabled on Render.
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=os.environ.get("RENDER", "").lower() == "true",
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_PATH="/",
+    SESSION_COOKIE_DOMAIN=None,
+)
+
 # Use the SQLite-backed server-side session store required by session.regenerate().
 app.session_interface = SQLiteSessionInterface()
 
