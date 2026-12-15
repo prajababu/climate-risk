@@ -220,6 +220,11 @@ class SQLiteSessionInterface(SessionInterface):
 
     def save_session(self, app, session, response):
         cookie_name = app.config["SESSION_COOKIE_NAME"]
+        # Use Flask's resolved cookie path (normally "/"). Passing None to
+        # set_cookie omits the Path attribute, causing browsers to default the
+        # cookie to /api/auth when login is called from /api/auth/login. That
+        # prevents the same session cookie from being sent to /api/admin routes.
+        cookie_path = app.get_cookie_path()
         session_hash = sha256(session.sid.encode("ascii")).hexdigest()
         with get_connection() as conn:
             if session.old_sid:
@@ -240,7 +245,7 @@ class SQLiteSessionInterface(SessionInterface):
                 response.delete_cookie(
                     cookie_name,
                     domain=app.config["SESSION_COOKIE_DOMAIN"],
-                    path=app.config["SESSION_COOKIE_PATH"],
+                    path=cookie_path,
                     secure=app.config["SESSION_COOKIE_SECURE"],
                     httponly=app.config["SESSION_COOKIE_HTTPONLY"],
                     samesite=app.config["SESSION_COOKIE_SAMESITE"],
@@ -262,7 +267,7 @@ class SQLiteSessionInterface(SessionInterface):
             httponly=app.config["SESSION_COOKIE_HTTPONLY"],
             secure=app.config["SESSION_COOKIE_SECURE"],
             samesite=app.config["SESSION_COOKIE_SAMESITE"],
-            path=app.config["SESSION_COOKIE_PATH"],
+            path=cookie_path,
             domain=app.config["SESSION_COOKIE_DOMAIN"],
         )
 
