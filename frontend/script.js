@@ -3248,7 +3248,13 @@ async function requestApi(url, method, payload, extraHeaders) {
         credentials: "include",
         headers
     };
-    const changesData = !["GET", "HEAD", "OPTIONS", "TRACE"].includes(normalizedMethod);
+    const requestPath = new URL(url, window.location.origin).pathname;
+    // The backend validates login origin separately and intentionally exempts
+    // this endpoint from CSRF. Do not fetch/send a stale pre-login CSRF token.
+    const isLoginRequest = normalizedMethod === "POST" &&
+        requestPath === "/api/auth/login";
+    const changesData = !isLoginRequest &&
+        !["GET", "HEAD", "OPTIONS", "TRACE"].includes(normalizedMethod);
     if (payload !== undefined) {
         headers.set("Content-Type", "application/json");
         options.body = JSON.stringify(payload);
