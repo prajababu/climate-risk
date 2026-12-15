@@ -3673,8 +3673,14 @@ document.getElementById("loginForm").addEventListener("submit", async event => {
     button.disabled = true;
     setAccountStatus("Signing in…", false);
     try {
-        await initializeAuthentication();
-        if (authenticatedUser) return;
+        // Do not block a manual login on the page-load profile/CSRF check.
+        // Login has its own same-origin protection on the backend.
+        if (authenticatedUser) {
+            openPage(authenticatedUser.role === "admin"
+                ? "admin-dashboard"
+                : "dashboard");
+            return;
+        }
 
         await requestAuthApi("login", "POST", { identifier, password });
         document.getElementById("loginPassword").value = "";
