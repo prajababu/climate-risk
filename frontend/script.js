@@ -254,6 +254,8 @@ const mapRiskLevel = document.getElementById("mapRiskLevel");
 const mapWeatherInfo = document.getElementById("mapWeatherInfo");
 
 let climateMap = null;
+let baseMapTileLayer = null;
+let baseMapFallbackAttempted = false;
 let indiaBoundaryLayer = null;
 let districtBoundaryLayer = null;
 let hazardLayers = {};
@@ -470,10 +472,31 @@ function initializeClimateMap() {
         shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png"
     });
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    baseMapFallbackAttempted = false;
+    baseMapTileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 18
-    }).addTo(climateMap);
+        maxZoom: 19,
+        crossOrigin: true
+    });
+
+    // If the primary OSM tile server is unavailable or blocked, switch to CARTO.
+    baseMapTileLayer.once("tileerror", () => {
+        if (baseMapFallbackAttempted || !climateMap) return;
+        baseMapFallbackAttempted = true;
+        console.warn("[Climate Map] OpenStreetMap tiles failed; switching to CARTO tiles.");
+        climateMap.removeLayer(baseMapTileLayer);
+        baseMapTileLayer = L.tileLayer(
+            "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+            {
+                subdomains: "abcd",
+                maxZoom: 20,
+                crossOrigin: true,
+                attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+            }
+        ).addTo(climateMap);
+    });
+
+    baseMapTileLayer.addTo(climateMap);
 
     loadIndiaBoundary();
     populateStateDropdown();
@@ -1057,6 +1080,13 @@ async function handleCityChange() {
         12,
         { animate: false }
     );
+    // Recalculate the map viewport after the location/page layout changes.
+    requestAnimationFrame(() => {
+        if (climateMap) {
+            climateMap.invalidateSize({ pan: false });
+            if (baseMapTileLayer) baseMapTileLayer.redraw();
+        }
+    });
     selectedCityMarker = L.marker([
         coordinates.latitude,
         coordinates.longitude
