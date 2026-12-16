@@ -1260,9 +1260,13 @@ async function loadClimateRiskPrediction(
         if (!response.ok) {
             const apiMessage =
                 result && typeof result.error === "string" ? result.error : "";
+            const apiDetail =
+                result && typeof result.detail === "string" ? result.detail : "";
             throw new Error(
-                apiMessage ||
-                `Climate API returned HTTP ${response.status} without an error message.`
+                apiDetail
+                    ? `${apiMessage || "Climate API request failed."} Details: ${apiDetail}`
+                    : apiMessage ||
+                        `Climate API returned HTTP ${response.status} without an error message.`
             );
         }
         if (
