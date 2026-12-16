@@ -1212,12 +1212,12 @@ async function loadDigitalTwinBaselineFromOpenMeteo(
 }
 
 
-async function requestClimateRiskPrediction(payload) {
+async function requestClimateRiskPrediction(payload, feature = "climate-map") {
     const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
-    }, "climate-map");
+    }, feature);
 
     const contentType = response.headers.get("content-type") || "";
     const rawBody = await response.text();
@@ -3099,25 +3099,30 @@ if (!coordinates) {
                 endpoint: getClimateRiskApiUrl()
             });
 
-            const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    city: cityName,
-                    district: districtName,
-                    state: stateName,
-                    latitude: coordinates.latitude,
-                    longitude: coordinates.longitude
-                })
-            }, "alerts");
-
-            if (!response.ok) {
-                throw new Error(`Climate API error: ${response.status}`);
+            const predictionPayload = {
+                city: cityName,
+                district: districtName,
+                state: stateName,
+                latitude: coordinates.latitude,
+                longitude: coordinates.longitude
+            };
+            let result;
+            try {
+                result = await requestClimateRiskPrediction(
+                    predictionPayload,
+                    "alerts"
+                );
+            } catch (predictionError) {
+                if (!predictionError.rateLimited) throw predictionError;
+                console.warn(
+                    "[Alerts] Backend forecast was rate-limited; retrying the existing ML model with browser-fetched Open-Meteo data."
+                );
+                const forecast = await fetchClimatePredictionForecast(coordinates);
+                result = await requestClimateRiskPrediction(
+                    { ...predictionPayload, forecast },
+                    "alerts"
+                );
             }
-
-            const result = await response.json();
 
             if (!result.risks || !result.overall) {
                 throw new Error("Invalid climate risk data received.");
