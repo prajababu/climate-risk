@@ -479,6 +479,22 @@ class AuthenticationFlowTests(unittest.TestCase):
         self.assertEqual(user["role"], "user")
         self.assertEqual(user["status"], "pending")
 
+    def test_production_session_secret_uses_documented_variable(self):
+        expected_secret = "test-production-secret-key-at-least-32-chars"
+        with mock.patch.dict(
+            os.environ,
+            {
+                "CLIMATERISK_ENV": "production",
+                "CLIMATERISK_SECRET_KEY": expected_secret,
+                "CLIMATERISK_COOKIE_SECURE": "true",
+            },
+            clear=True,
+        ):
+            self.assertEqual(
+                self.climate_app.get_session_secret(),
+                expected_secret,
+            )
+
     def test_production_session_secret_must_come_from_environment(self):
         with mock.patch.dict(
             os.environ,
