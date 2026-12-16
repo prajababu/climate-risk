@@ -1113,7 +1113,8 @@ async function loadDigitalTwinBaselineFromOpenMeteo(
     stateName,
     districtName,
     cityName,
-    coordinates
+    coordinates,
+    requestId
 ) {
     const latitude = Number(coordinates && coordinates.latitude);
     const longitude = Number(coordinates && coordinates.longitude);
@@ -1193,6 +1194,7 @@ async function loadDigitalTwinBaselineFromOpenMeteo(
     if (!hasCompleteDigitalTwinBaseline(baseline)) {
         throw new Error("Open-Meteo returned incomplete or invalid baseline weather values.");
     }
+    if (requestId !== citySelectionRequestId) return null;
 
     const selection = {
         location: {
@@ -1294,7 +1296,8 @@ async function loadClimateRiskPrediction(
                 stateName,
                 districtName,
                 cityName,
-                coordinates
+                coordinates,
+                requestId
             );
         }
         renderClimateRiskPanels(
@@ -1354,7 +1357,8 @@ async function loadClimateRiskPrediction(
                 stateName,
                 districtName,
                 cityName,
-                coordinates
+                coordinates,
+                requestId
             );
         } catch (baselineError) {
             console.error("Digital Twin baseline fallback failed:", baselineError);
