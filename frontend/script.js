@@ -1091,6 +1091,125 @@ async function handleCityChange() {
 }
 
 
+function hasCompleteDigitalTwinBaseline(baseline) {
+    return Boolean(
+        baseline &&
+        DIGITAL_TWIN_CONTROLS.every(control =>
+            baseline[control.feature] !== null &&
+            baseline[control.feature] !== undefined &&
+            baseline[control.feature] !== "" &&
+            Number.isFinite(Number(baseline[control.feature]))
+        ) &&
+        baseline.elevation_m !== null &&
+        baseline.elevation_m !== undefined &&
+        Number.isFinite(Number(baseline.elevation_m))
+    );
+}
+
+
+// Independent weather fallback for the Digital Twin.
+// This requests the extra humidity and elevation fields not shown in Alerts.
+async function loadDigitalTwinBaselineFromOpenMeteo(
+    stateName,
+    districtName,
+    cityName,
+    coordinates
+) {
+    const latitude = Number(coordinates && coordinates.latitude);
+    const longitude = Number(coordinates && coordinates.longitude);
+    if (
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        latitude < 6 || latitude > 38 ||
+        longitude < 68 || longitude > 98
+    ) {
+        throw new Error("Verified India coordinates are required for the Digital Twin baseline.");
+    }
+
+    const query = new URLSearchParams({
+        latitude: String(latitude),
+        longitude: String(longitude),
+        daily: "temperature_2m_max,precipitation_sum,wind_speed_10m_max",
+        hourly: "relative_humidity_2m",
+        forecast_days: "7",
+        timezone: "Asia/Kolkata"
+    });
+    const response = await fetch(
+        "https://api.open-meteo.com/v1/forecast?" + query.toString()
+    );
+    if (!response.ok) {
+        throw new Error("Open-Meteo baseline request returned HTTP " + response.status + ".");
+    }
+
+    const data = await response.json();
+    const daily = data && data.daily ? data.daily : {};
+    const dates = Array.isArray(daily.time) ? daily.time : [];
+    const hourly = data && data.hourly ? data.hourly : {};
+    const hourlyTimes = Array.isArray(hourly.time) ? hourly.time : [];
+    const hourlyHumidity = Array.isArray(hourly.relative_humidity_2m)
+        ? hourly.relative_humidity_2m
+        : [];
+
+    if (
+        !dates.length ||
+        !hourlyTimes.length ||
+        hourlyTimes.length !== hourlyHumidity.length
+    ) {
+        throw new Error("Open-Meteo did not return complete daily and hourly forecast data.");
+    }
+
+    const firstDate = dates[0];
+    const firstDayHumidity = [];
+    hourlyTimes.forEach((timestamp, index) => {
+        const value = hourlyHumidity[index];
+        if (
+            String(timestamp).split("T", 1)[0] === firstDate &&
+            value !== null &&
+            value !== undefined &&
+            Number.isFinite(Number(value))
+        ) {
+            firstDayHumidity.push(Number(value));
+        }
+    });
+    if (!firstDayHumidity.length) {
+        throw new Error("Open-Meteo did not return humidity values for the first forecast day.");
+    }
+
+    const firstValue = values => {
+        const value = Array.isArray(values) ? values[0] : null;
+        return value === null || value === undefined ? NaN : Number(value);
+    };
+    const baseline = {
+        date: firstDate,
+        temperature_2m_max_c: firstValue(daily.temperature_2m_max),
+        precipitation_sum_mm: firstValue(daily.precipitation_sum),
+        wind_speed_10m_max_kmh: firstValue(daily.wind_speed_10m_max),
+        relative_humidity_2m_mean_pct:
+            firstDayHumidity.reduce((sum, value) => sum + value, 0) /
+            firstDayHumidity.length,
+        elevation_m: Number(data.elevation)
+    };
+
+    if (!hasCompleteDigitalTwinBaseline(baseline)) {
+        throw new Error("Open-Meteo returned incomplete or invalid baseline weather values.");
+    }
+
+    const selection = {
+        location: {
+            state: stateName,
+            district: districtName,
+            city: cityName
+        },
+        coordinates: { latitude, longitude },
+        baseline: Object.freeze(baseline),
+        locationName: [stateName, districtName, cityName].join(" / ")
+    };
+    digitalTwinSelection = selection;
+    setDigitalTwinBaseline(selection);
+    return selection;
+}
+
+
 async function loadClimateRiskPrediction(
     requestId,
     cityName,
@@ -1159,15 +1278,25 @@ async function loadClimateRiskPrediction(
         if (requestId !== citySelectionRequestId) return;
 
         const locationName = [stateName, districtName, cityName].join(" / ");
-        digitalTwinSelection = {
-            location: { state: stateName, district: districtName, city: cityName },
-            coordinates,
-            baseline: result.baseline_weather
-                ? Object.freeze({ ...result.baseline_weather })
-                : null,
-            locationName
-        };
-        setDigitalTwinBaseline(digitalTwinSelection);
+        const baseline = result.baseline_weather
+            ? Object.freeze({ ...result.baseline_weather })
+            : null;
+        if (hasCompleteDigitalTwinBaseline(baseline)) {
+            digitalTwinSelection = {
+                location: { state: stateName, district: districtName, city: cityName },
+                coordinates,
+                baseline,
+                locationName
+            };
+            setDigitalTwinBaseline(digitalTwinSelection);
+        } else {
+            await loadDigitalTwinBaselineFromOpenMeteo(
+                stateName,
+                districtName,
+                cityName,
+                coordinates
+            );
+        }
         renderClimateRiskPanels(
             result,
             locationName,
@@ -1220,10 +1349,20 @@ async function loadClimateRiskPrediction(
             [stateName, districtName, cityName].join(" / "),
             errorMessage
         );
-        clearDigitalTwinSelection(
-            `Baseline forecast unavailable: ${errorMessage}`,
-            [stateName, districtName, cityName].join(" / ")
-        );
+        try {
+            await loadDigitalTwinBaselineFromOpenMeteo(
+                stateName,
+                districtName,
+                cityName,
+                coordinates
+            );
+        } catch (baselineError) {
+            console.error("Digital Twin baseline fallback failed:", baselineError);
+            clearDigitalTwinSelection(
+                `Baseline forecast unavailable: ${errorMessage} Direct Open-Meteo fallback failed: ${baselineError.message || "weather service unavailable"}`,
+                [stateName, districtName, cityName].join(" / ")
+            );
+        }
         if (mapRiskLevel) mapRiskLevel.textContent = "Prediction unavailable";
         showMapMessage(
             "The verified city location is shown, but climate-risk estimates are unavailable. " +
