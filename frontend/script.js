@@ -3297,25 +3297,30 @@ if (refreshPreparednessButton) {
 
             locationText.textContent = locationLabel;
 
-            const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    city: cityName,
-                    district: districtName,
-                    state: stateName,
-                    latitude: coordinates.latitude,
-                    longitude: coordinates.longitude
-                })
-            }, "preparedness");
-
-            if (!response.ok) {
-                throw new Error(`Climate API error: ${response.status}`);
+            const predictionPayload = {
+                city: cityName,
+                district: districtName,
+                state: stateName,
+                latitude: coordinates.latitude,
+                longitude: coordinates.longitude
+            };
+            let result;
+            try {
+                result = await requestClimateRiskPrediction(
+                    predictionPayload,
+                    "preparedness"
+                );
+            } catch (predictionError) {
+                if (!predictionError.rateLimited) throw predictionError;
+                console.warn(
+                    "[Preparedness] Backend forecast was rate-limited; retrying the existing ML model with browser-fetched Open-Meteo data."
+                );
+                const forecast = await fetchClimatePredictionForecast(coordinates);
+                result = await requestClimateRiskPrediction(
+                    { ...predictionPayload, forecast },
+                    "preparedness"
+                );
             }
-
-            const result = await response.json();
 
             if (!result.risks || !result.overall) {
                 throw new Error("Invalid climate risk data received.");
