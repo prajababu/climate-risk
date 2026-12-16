@@ -451,17 +451,19 @@ function normalizeAdministrativeName(name) {
 // provider is blocked, unavailable, or returns no map tiles.
 function startClimateBaseMapTiles() {
     if (!climateMap) return;
+    // Do not use OSM's standard public tile server first: this site has
+    // received an explicit 403 usage-policy block from that server.
     const providers = [
         {
-            name: "OpenStreetMap",
-            url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            name: "Esri World Street Map",
+            url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
             options: {
                 maxZoom: 19,
-                attribution: '&copy; OpenStreetMap contributors'
+                attribution: 'Tiles &copy; Esri'
             }
         },
         {
-            name: "CARTO",
+            name: "CARTO Positron",
             url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
             options: {
                 subdomains: "abcd",
@@ -470,11 +472,11 @@ function startClimateBaseMapTiles() {
             }
         },
         {
-            name: "Esri World Street Map",
-            url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+            name: "OpenStreetMap",
+            url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
             options: {
                 maxZoom: 19,
-                attribution: 'Tiles &copy; Esri'
+                attribution: '&copy; OpenStreetMap contributors'
             }
         }
     ];
@@ -506,10 +508,25 @@ function startClimateBaseMapTiles() {
         console.info("[Climate Map] Street map loaded from " + provider.name + ".");
     });
 
+    baseMapTileLayer.once("tileerror", () => {
+        if (thisIndex !== baseMapTileProviderIndex || baseMapTileProviderLoaded || !climateMap) return;
+        if (baseMapTileTimer) {
+            clearTimeout(baseMapTileTimer);
+            baseMapTileTimer = null;
+        }
+        console.warn("[Climate Map] Tile error from " + provider.name + "; trying next provider.");
+        baseMapTileProviderIndex = thisIndex + 1;
+        if (baseMapTileProviderIndex < providers.length) {
+            startClimateBaseMapTiles();
+        } else {
+            showMapMessage("Street map tiles could not be reached from the available providers. Check the network or browser content blocker.");
+        }
+    });
+
     baseMapTileLayer.addTo(climateMap);
     baseMapTileTimer = setTimeout(() => {
-        if (baseMapTileProviderLoaded || !climateMap) return;
-        console.warn("[Climate Map] No tiles from " + provider.name + "; trying next provider.");
+        if (baseMapTileProviderLoaded || !climateMap || thisIndex !== baseMapTileProviderIndex) return;
+        console.warn("[Climate Map] Tile timeout from " + provider.name + "; trying next provider.");
         baseMapTileProviderIndex = thisIndex + 1;
         if (baseMapTileProviderIndex < providers.length) {
             startClimateBaseMapTiles();
@@ -518,7 +535,6 @@ function startClimateBaseMapTiles() {
         }
     }, 7000);
 }
-
 // Initialize map only once
 
 function initializeClimateMap() {
