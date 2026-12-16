@@ -369,13 +369,48 @@ async function loadSevenDayForecast(location, coordinates, requestId) {
         box.textContent = "Searching nearby OpenStreetMap facilities for " + location.label + "...";
 
         const query = `[out:json][timeout:20];(node(around:15000,${coordinates.latitude},${coordinates.longitude})[amenity~"shelter|hospital|fire_station|community_centre"];way(around:15000,${coordinates.latitude},${coordinates.longitude})[amenity~"shelter|hospital|fire_station|community_centre"];);out center tags;`;
-        const response = await fetch("https://overpass-api.de/api/interpreter", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-            body: "data=" + encodeURIComponent(query)
-        });
-        if (!response.ok) throw new Error("OpenStreetMap facility search returned HTTP " + response.status);
-        const data = await response.json();
+        // Public Overpass servers are community-run and may be overloaded.
+        // Try independent global instances in sequence; never mark candidates as verified shelters.
+        const overpassEndpoints = [
+            "https://overpass.private.coffee/api/interpreter",
+            "https://overpass-api.de/api/interpreter",
+            "https://maps.vk.com/osm/tools/overpass/api/"
+        ];
+        let data = null;
+        const endpointErrors = [];
+
+        for (const endpoint of overpassEndpoints) {
+            try {
+                const response = await fetch(endpoint, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                        "Accept": "application/json"
+                    },
+                    body: "data=" + encodeURIComponent(query)
+                });
+                if (!response.ok) {
+                    endpointErrors.push(endpoint + " HTTP " + response.status);
+                    continue;
+                }
+                const candidate = await response.json();
+                if (!candidate || !Array.isArray(candidate.elements)) {
+                    endpointErrors.push(endpoint + " returned an invalid response");
+                    continue;
+                }
+                data = candidate;
+                break;
+            } catch (error) {
+                endpointErrors.push(endpoint + ": " + (error.message || "request failed"));
+            }
+        }
+
+        if (!data) {
+            throw new Error(
+                "All public OpenStreetMap facility-search endpoints are currently unavailable. " +
+                endpointErrors.join("; ")
+            );
+        }
         if (requestId !== currentRequest || activeLocationKey !== location.key) return;
 
         const elements = Array.isArray(data.elements) ? data.elements : [];
