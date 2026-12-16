@@ -1238,6 +1238,51 @@ def geocode():
     return jsonify(results)
 
 
+def normalize_client_forecast(rows):
+    """Validate a seven-day Open-Meteo forecast supplied by the browser fallback."""
+    if not isinstance(rows, list) or len(rows) != 7:
+        raise ValueError("Browser weather fallback must contain exactly seven forecast days.")
+
+    normalized = []
+    previous_date = None
+    for item in rows:
+        if not isinstance(item, dict):
+            raise ValueError("Browser weather fallback contains an invalid day.")
+
+        raw_date = item.get("date")
+        if not isinstance(raw_date, str):
+            raise ValueError("Browser weather fallback is missing a valid date.")
+        try:
+            parsed_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("Browser weather fallback contains an invalid forecast date.")
+        if previous_date is not None and parsed_date != previous_date + timedelta(days=1):
+            raise ValueError("Browser weather fallback dates must be consecutive.")
+        previous_date = parsed_date
+
+        row = {"date": raw_date}
+        for feature in FEATURES:
+            value = item.get(feature)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(
+                    "Browser weather fallback is missing numeric {}.".format(feature)
+                )
+            value = float(value)
+            if not math.isfinite(value):
+                raise ValueError(
+                    "Browser weather fallback contains an invalid {}.".format(feature)
+                )
+            row[feature] = value
+
+        if not 0 <= row["relative_humidity_2m_mean_pct"] <= 100:
+            raise ValueError("Browser weather fallback humidity must be between 0 and 100%.")
+        if row["precipitation_sum_mm"] < 0 or row["wind_speed_10m_max_kmh"] < 0:
+            raise ValueError("Browser weather fallback rainfall and wind cannot be negative.")
+        normalized.append(row)
+
+    return normalized
+
+
 @app.route("/api/climate-risk", methods=["POST", "OPTIONS"])
 def climate_risk():
     if request.method == "OPTIONS":
@@ -1272,7 +1317,12 @@ def climate_risk():
         return jsonify({"error": "State, district and city are required."}), 400
 
     try:
-        weather = fetch_forecast(latitude, longitude)
+        browser_forecast = payload.get("forecast")
+        weather = (
+            normalize_client_forecast(browser_forecast)
+            if browser_forecast is not None
+            else fetch_forecast(latitude, longitude)
+        )
         result = predict_risks(weather)
     except (HTTPError, URLError, TimeoutError, ValueError, RuntimeError) as error:
         app.logger.exception("Climate forecast or prediction failed")
