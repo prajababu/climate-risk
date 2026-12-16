@@ -39,5 +39,4 @@ jobs:
       - name: Run project health and regression checks
         env:
           CLIMATERISK_SECRET_KEY: "ci-only-test-secret-not-for-production-123456"
-          CLIMATERISK_COOKIE_SECURE: "true"
         run: python backend/health_check.py
