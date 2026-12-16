@@ -1212,6 +1212,150 @@ async function loadDigitalTwinBaselineFromOpenMeteo(
 }
 
 
+async function requestClimateRiskPrediction(payload) {
+    const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    }, "climate-map");
+
+    const contentType = response.headers.get("content-type") || "";
+    const rawBody = await response.text();
+    let result;
+    try {
+        if (!rawBody.trim()) throw new Error("The response body was empty.");
+        result = JSON.parse(rawBody);
+    } catch (error) {
+        throw new Error(
+            `Climate API returned HTTP ${response.status} with ${contentType || "no Content-Type"}; ` +
+            "the response was empty or contained invalid JSON."
+        );
+    }
+
+    if (!contentType.toLowerCase().includes("application/json")) {
+        throw new Error(
+            `Climate API returned HTTP ${response.status} with unexpected Content-Type "${contentType || "missing"}".`
+        );
+    }
+
+    if (!response.ok) {
+        const apiMessage =
+            result && typeof result.error === "string" ? result.error : "";
+        const apiDetail =
+            result && typeof result.detail === "string" ? result.detail : "";
+        const error = new Error(
+            apiDetail
+                ? `${apiMessage || "Climate API request failed."} Details: ${apiDetail}`
+                : apiMessage ||
+                    `Climate API returned HTTP ${response.status} without an error message.`
+        );
+        error.status = response.status;
+        error.rateLimited =
+            response.status === 502 &&
+            /rate.?limit|rate.?limiting/i.test(apiMessage + " " + apiDetail);
+        throw error;
+    }
+
+    if (
+        !result ||
+        typeof result !== "object" ||
+        !result.risks ||
+        !result.overall ||
+        !result.model ||
+        !Array.isArray(result.forecast_dates)
+    ) {
+        throw new Error(
+            "Climate API returned JSON, but it did not include the expected risk forecast fields."
+        );
+    }
+    return result;
+}
+
+
+async function fetchClimatePredictionForecast(coordinates) {
+    const latitude = Number(coordinates && coordinates.latitude);
+    const longitude = Number(coordinates && coordinates.longitude);
+    if (
+        !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        latitude < 6 || latitude > 38 || longitude < 68 || longitude > 98
+    ) {
+        throw new Error("Valid India coordinates are required for the weather fallback.");
+    }
+
+    const query = new URLSearchParams({
+        latitude: String(latitude),
+        longitude: String(longitude),
+        daily: "temperature_2m_max,precipitation_sum,wind_speed_10m_max",
+        hourly: "relative_humidity_2m",
+        forecast_days: "7",
+        timezone: "Asia/Kolkata"
+    });
+    const response = await fetch(
+        "https://api.open-meteo.com/v1/forecast?" + query.toString()
+    );
+    if (!response.ok) {
+        throw new Error("Browser weather fallback returned HTTP " + response.status + ".");
+    }
+
+    const data = await response.json();
+    const daily = data && data.daily ? data.daily : {};
+    const dates = Array.isArray(daily.time) ? daily.time : [];
+    const hourly = data && data.hourly ? data.hourly : {};
+    const hourlyTimes = Array.isArray(hourly.time) ? hourly.time : [];
+    const hourlyHumidity = Array.isArray(hourly.relative_humidity_2m)
+        ? hourly.relative_humidity_2m
+        : [];
+    const elevation = Number(data && data.elevation);
+
+    const dailyColumns = [
+        daily.temperature_2m_max,
+        daily.precipitation_sum,
+        daily.wind_speed_10m_max
+    ];
+    if (
+        dates.length !== 7 ||
+        dailyColumns.some(column => !Array.isArray(column) || column.length !== 7) ||
+        hourlyTimes.length === 0 ||
+        hourlyTimes.length !== hourlyHumidity.length ||
+        !Number.isFinite(elevation)
+    ) {
+        throw new Error("Browser weather fallback returned incomplete seven-day data.");
+    }
+
+    const humidityByDate = {};
+    hourlyTimes.forEach((timestamp, index) => {
+        const value = hourlyHumidity[index];
+        if (value === null || value === undefined || !Number.isFinite(Number(value))) return;
+        const date = String(timestamp).split("T", 1)[0];
+        if (!humidityByDate[date]) humidityByDate[date] = [];
+        humidityByDate[date].push(Number(value));
+    });
+
+    return dates.map((date, index) => {
+        const humidityValues = humidityByDate[date] || [];
+        if (!humidityValues.length) {
+            throw new Error("No humidity values were returned for " + date + ".");
+        }
+        const row = {
+            date,
+            temperature_2m_max_c: Number(daily.temperature_2m_max[index]),
+            relative_humidity_2m_mean_pct:
+                humidityValues.reduce((sum, value) => sum + value, 0) /
+                humidityValues.length,
+            precipitation_sum_mm: Number(daily.precipitation_sum[index]),
+            wind_speed_10m_max_kmh: Number(daily.wind_speed_10m_max[index]),
+            elevation_m: elevation
+        };
+        if (Object.keys(row).some(key =>
+            key !== "date" && !Number.isFinite(row[key])
+        )) {
+            throw new Error("Weather fallback contains invalid values for " + date + ".");
+        }
+        return row;
+    });
+}
+
+
 async function loadClimateRiskPrediction(
     requestId,
     cityName,
@@ -1220,54 +1364,26 @@ async function loadClimateRiskPrediction(
     coordinates
 ) {
     try {
-        const response = await fetchProtectedApi(getClimateRiskApiUrl(), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                city: cityName,
-                district: districtName,
-                state: stateName,
-                latitude: coordinates.latitude,
-                longitude: coordinates.longitude
-            })
-        }, "climate-map");
-        const contentType = response.headers.get("content-type") || "";
-        const rawBody = await response.text();
+        const predictionPayload = {
+            city: cityName,
+            district: districtName,
+            state: stateName,
+            latitude: coordinates.latitude,
+            longitude: coordinates.longitude
+        };
         let result;
         try {
-            if (!rawBody.trim()) {
-                throw new Error("The response body was empty.");
-            }
-            result = JSON.parse(rawBody);
-        } catch (error) {
-            const responseType = contentType || "no Content-Type";
-            const bodyStatus = rawBody.trim()
-                ? "contained invalid JSON"
-                : "was empty";
-            throw new Error(
-                `Climate API returned HTTP ${response.status} with ${responseType}; ` +
-                `the response ${bodyStatus}. Check that the Flask backend is running at ` +
-                "http://127.0.0.1:5000."
+            result = await requestClimateRiskPrediction(predictionPayload);
+        } catch (predictionError) {
+            if (!predictionError.rateLimited) throw predictionError;
+            console.warn(
+                "Server weather request was rate-limited; retrying the existing ML model with browser-fetched forecast data."
             );
-        }
-
-        if (!contentType.toLowerCase().includes("application/json")) {
-            throw new Error(
-                `Climate API returned HTTP ${response.status} with unexpected ` +
-                `Content-Type "${contentType || "missing"}"; expected application/json.`
-            );
-        }
-        if (!response.ok) {
-            const apiMessage =
-                result && typeof result.error === "string" ? result.error : "";
-            const apiDetail =
-                result && typeof result.detail === "string" ? result.detail : "";
-            throw new Error(
-                apiDetail
-                    ? `${apiMessage || "Climate API request failed."} Details: ${apiDetail}`
-                    : apiMessage ||
-                        `Climate API returned HTTP ${response.status} without an error message.`
-            );
+            const forecast = await fetchClimatePredictionForecast(coordinates);
+            result = await requestClimateRiskPrediction({
+                ...predictionPayload,
+                forecast
+            });
         }
         if (
             !result ||
