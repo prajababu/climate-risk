@@ -1753,9 +1753,9 @@ def fetch_forecast(latitude, longitude):
             "latitude": latitude,
             "longitude": longitude,
             "daily": (
-                "temperature_2m_max,relative_humidity_2m_mean,"
-                "precipitation_sum,wind_speed_10m_max"
+                "temperature_2m_max,precipitation_sum,wind_speed_10m_max"
             ),
+            "hourly": "relative_humidity_2m",
             "forecast_days": 7,
             "timezone": "Asia/Kolkata",
         })
@@ -1804,11 +1804,45 @@ def fetch_forecast(latitude, longitude):
         daily = payload.get("daily") or {}
         dates = daily.get("time") or []
 
+        # Relative humidity is requested as hourly forecast data and averaged
+        # by local calendar day. This avoids relying on a daily humidity
+        # aggregation that is not consistently available on the forecast API.
+        hourly = payload.get("hourly") or {}
+        hourly_times = hourly.get("time") or []
+        hourly_humidity = hourly.get("relative_humidity_2m") or []
+        if (
+            not hourly_times or
+            len(hourly_times) != len(hourly_humidity)
+        ):
+            raise RuntimeError(
+                "Open-Meteo returned incomplete hourly humidity data"
+            )
+
+        humidity_by_date = {}
+        for timestamp, humidity_value in zip(
+            hourly_times, hourly_humidity
+        ):
+            if humidity_value is None or not math.isfinite(float(humidity_value)):
+                continue
+            forecast_date = str(timestamp).split("T", 1)[0]
+            humidity_by_date.setdefault(forecast_date, []).append(
+                float(humidity_value)
+            )
+
+        daily_humidity = []
+        for forecast_date in dates:
+            values = humidity_by_date.get(forecast_date) or []
+            if not values:
+                raise RuntimeError(
+                    "Open-Meteo returned no hourly humidity for {}".format(
+                        forecast_date
+                    )
+                )
+            daily_humidity.append(sum(values) / len(values))
+
         columns = {
             "temperature_2m_max_c": daily.get("temperature_2m_max") or [],
-            "relative_humidity_2m_mean_pct": daily.get(
-                "relative_humidity_2m_mean"
-            ) or [],
+            "relative_humidity_2m_mean_pct": daily_humidity,
             "precipitation_sum_mm": daily.get("precipitation_sum") or [],
             "wind_speed_10m_max_kmh": daily.get("wind_speed_10m_max") or [],
         }
