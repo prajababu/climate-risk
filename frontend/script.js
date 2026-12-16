@@ -1292,14 +1292,26 @@ async function loadClimateRiskPrediction(
             };
             setDigitalTwinBaseline(digitalTwinSelection);
         } else {
-            await loadDigitalTwinBaselineFromOpenMeteo(
-                stateName,
-                districtName,
-                cityName,
-                coordinates,
-                requestId
-            );
+            // Digital Twin baseline is optional for the AI prediction panel.
+            // A baseline fallback failure must never hide valid model results.
+            try {
+                await loadDigitalTwinBaselineFromOpenMeteo(
+                    stateName,
+                    districtName,
+                    cityName,
+                    coordinates,
+                    requestId
+                );
+            } catch (baselineError) {
+                console.error("Digital Twin baseline fallback failed:", baselineError);
+                clearDigitalTwinSelection(
+                    "AI risk predictions are available, but the Digital Twin baseline could not be loaded: " +
+                    (baselineError.message || "weather service unavailable"),
+                    locationName
+                );
+            }
         }
+        if (requestId !== citySelectionRequestId) return;
         renderClimateRiskPanels(
             result,
             locationName,
