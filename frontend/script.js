@@ -3698,14 +3698,39 @@ function requestAdminApi(endpoint, method, payload) {
 }
 
 async function fetchProtectedApi(url, options, feature) {
-    const headers = new Headers(options.headers || {});
-    headers.set("X-CSRF-Token", await ensureCsrfToken());
+    const requestOptions = options || {};
+    const headers = new Headers(requestOptions.headers || {});
     if (feature) headers.set("X-ClimateRisk-Feature", feature);
-    return fetch(url, {
-        ...options,
-        credentials: "include",
-        headers
-    });
+
+    // A browser can retain a CSRF token after its server-side session expires,
+    // or after the session is replaced in another tab. The backend rejects
+    // CSRF failures before the protected route runs, so this one retry is safe.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt > 0) {
+            csrfToken = "";
+            csrfTokenRequest = null;
+        }
+        headers.set("X-CSRF-Token", await ensureCsrfToken());
+
+        const response = await fetch(url, {
+            ...requestOptions,
+            credentials: "include",
+            headers
+        });
+
+        if (response.status === 403) {
+            const body = await response.clone().json().catch(() => null);
+            const csrfFailure = body &&
+                body.error === "CSRF token missing or invalid.";
+            if (csrfFailure && attempt === 0) {
+                continue;
+            }
+        }
+
+        return response;
+    }
+
+    throw new Error("The security token could not be refreshed. Please sign in again.");
 }
 
 function setAccountSignedIn(signedIn) {
