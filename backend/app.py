@@ -71,11 +71,65 @@ else:
 # FLASK APPLICATION INITIALIZATION
 # =====================================
 
+def get_session_secret():
+    """Return a stable session secret; require a configured secret in production."""
+    environment = os.environ.get("CLIMATERISK_ENV", "").strip().lower()
+    configured_secret = (
+        os.environ.get("CLIMATERISK_SECRET_KEY", "").strip()
+        or os.environ.get("FLASK_SECRET_KEY", "").strip()
+    )
+
+    if environment == "production":
+        if len(configured_secret) < 32:
+            raise RuntimeError(
+                "Set CLIMATERISK_SECRET_KEY to a private random value of at least "
+                "32 characters before starting in production."
+            )
+        return configured_secret
+
+    if configured_secret:
+        return configured_secret
+
+    secret_path = Path(__file__).resolve().parent / ".flask_secret_key"
+    try:
+        existing_secret = secret_path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        existing_secret = ""
+
+    if len(existing_secret) >= 32:
+        return existing_secret
+
+    generated_secret = secrets.token_urlsafe(48)
+    secret_path.write_text(generated_secret, encoding="utf-8")
+    try:
+        secret_path.chmod(0o600)
+    except OSError:
+        # File permissions may not be supported by every local filesystem.
+        pass
+    return generated_secret
+
+
 app = Flask(__name__)
 
-app.config["SECRET_KEY"] = os.environ.get(
-    "FLASK_SECRET_KEY",
-    "local-development-only-change-this"
+production_mode = (
+    os.environ.get("CLIMATERISK_ENV", "").strip().lower() == "production"
+)
+cookie_secure = (
+    os.environ.get("CLIMATERISK_COOKIE_SECURE", "").strip().lower()
+    in ("1", "true", "yes")
+)
+if production_mode and not cookie_secure:
+    raise RuntimeError(
+        "Set CLIMATERISK_COOKIE_SECURE=true when CLIMATERISK_ENV=production."
+    )
+
+app.config.update(
+    SECRET_KEY=get_session_secret(),
+    SESSION_COOKIE_SECURE=cookie_secure,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_PATH="/",
+    PERMANENT_SESSION_LIFETIME=timedelta(seconds=30 * 60),
 )
 
 # Use the SQLite-backed server-side session store required by session.regenerate().
@@ -1155,11 +1209,7 @@ def serve_frontend(path):
 
 @app.route("/api/health", methods=["GET"])
 def health():
-    return jsonify({
-        "status": "running",
-        "model_available": models is not None
-    }), 200
-
+    ready = load_model()
     return jsonify({
         "status": "ready" if ready else "model_not_trained",
         "model_available": ready,
