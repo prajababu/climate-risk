@@ -255,7 +255,9 @@ const mapWeatherInfo = document.getElementById("mapWeatherInfo");
 
 let climateMap = null;
 let baseMapTileLayer = null;
-let baseMapFallbackAttempted = false;
+let baseMapTileTimer = null;
+let baseMapTileProviderIndex = 0;
+let baseMapTileProviderLoaded = false;
 let indiaBoundaryLayer = null;
 let districtBoundaryLayer = null;
 let hazardLayers = {};
@@ -445,6 +447,78 @@ function normalizeAdministrativeName(name) {
 }
 
 
+// Load a real street-map baselayer and automatically try alternatives if a
+// provider is blocked, unavailable, or returns no map tiles.
+function startClimateBaseMapTiles() {
+    if (!climateMap) return;
+    const providers = [
+        {
+            name: "OpenStreetMap",
+            url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            options: {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap contributors'
+            }
+        },
+        {
+            name: "CARTO",
+            url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+            options: {
+                subdomains: "abcd",
+                maxZoom: 20,
+                attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+            }
+        },
+        {
+            name: "Esri World Street Map",
+            url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+            options: {
+                maxZoom: 19,
+                attribution: 'Tiles &copy; Esri'
+            }
+        }
+    ];
+
+    if (baseMapTileTimer) {
+        clearTimeout(baseMapTileTimer);
+        baseMapTileTimer = null;
+    }
+    if (baseMapTileLayer && climateMap.hasLayer(baseMapTileLayer)) {
+        climateMap.removeLayer(baseMapTileLayer);
+    }
+
+    baseMapTileProviderLoaded = false;
+    if (baseMapTileProviderIndex >= providers.length) {
+        baseMapTileProviderIndex = 0;
+    }
+
+    const provider = providers[baseMapTileProviderIndex];
+    const thisIndex = baseMapTileProviderIndex;
+    baseMapTileLayer = L.tileLayer(provider.url, provider.options);
+
+    baseMapTileLayer.once("tileload", () => {
+        if (thisIndex !== baseMapTileProviderIndex) return;
+        baseMapTileProviderLoaded = true;
+        if (baseMapTileTimer) {
+            clearTimeout(baseMapTileTimer);
+            baseMapTileTimer = null;
+        }
+        console.info("[Climate Map] Street map loaded from " + provider.name + ".");
+    });
+
+    baseMapTileLayer.addTo(climateMap);
+    baseMapTileTimer = setTimeout(() => {
+        if (baseMapTileProviderLoaded || !climateMap) return;
+        console.warn("[Climate Map] No tiles from " + provider.name + "; trying next provider.");
+        baseMapTileProviderIndex = thisIndex + 1;
+        if (baseMapTileProviderIndex < providers.length) {
+            startClimateBaseMapTiles();
+        } else {
+            showMapMessage("Street map tiles could not be reached from the available providers. Check the network or browser content blocker.");
+        }
+    }, 7000);
+}
+
 // Initialize map only once
 
 function initializeClimateMap() {
@@ -472,31 +546,7 @@ function initializeClimateMap() {
         shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png"
     });
 
-    baseMapFallbackAttempted = false;
-    baseMapTileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19,
-        crossOrigin: true
-    });
-
-    // If the primary OSM tile server is unavailable or blocked, switch to CARTO.
-    baseMapTileLayer.once("tileerror", () => {
-        if (baseMapFallbackAttempted || !climateMap) return;
-        baseMapFallbackAttempted = true;
-        console.warn("[Climate Map] OpenStreetMap tiles failed; switching to CARTO tiles.");
-        climateMap.removeLayer(baseMapTileLayer);
-        baseMapTileLayer = L.tileLayer(
-            "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-            {
-                subdomains: "abcd",
-                maxZoom: 20,
-                crossOrigin: true,
-                attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
-            }
-        ).addTo(climateMap);
-    });
-
-    baseMapTileLayer.addTo(climateMap);
+    startClimateBaseMapTiles();
 
     loadIndiaBoundary();
     populateStateDropdown();
@@ -1087,6 +1137,13 @@ async function handleCityChange() {
             if (baseMapTileLayer) baseMapTileLayer.redraw();
         }
     });
+    // Keep the selected urban area centered in the visible map viewport.
+    setTimeout(() => {
+        if (climateMap && requestId === citySelectionRequestId) {
+            climateMap.invalidateSize({ pan: false });
+            climateMap.setView([coordinates.latitude, coordinates.longitude], 13, { animate: false });
+        }
+    }, 250);
     selectedCityMarker = L.marker([
         coordinates.latitude,
         coordinates.longitude
