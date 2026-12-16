@@ -91,6 +91,26 @@ commit or share the key. Set `CLIMATERISK_ALLOWED_ORIGINS` to a comma-separated
 list of exact frontend origins if the frontend is hosted on a non-local origin.
 Sessions expire after 30 minutes of inactivity.
 
+### Persistent database storage on hosting
+
+The authentication database defaults to `backend/users.db` for local development.
+The application also accepts `CLIMATERISK_DATABASE_PATH` so a deployment can
+point SQLite at a mounted persistent volume. For example, after attaching a
+Render Disk mounted at `/var/data`, the database path can be set to
+`/var/data/users.db`.
+
+**Do not change this path on a live service until the existing database has
+been backed up and copied to the new location.** A new empty SQLite file would
+make existing accounts appear missing. A mount path by itself does not migrate
+existing records.
+
+Render Free web services do not provide persistent disks. On a Free service,
+a local SQLite file is not guaranteed to survive restarts, replacements, or
+deploys. Do not describe account data as permanently stored until a persistent
+disk is attached or the authentication/session storage has been migrated to an
+external persistent database. The external-database migration requires
+separate schema, transaction, concurrency, and authentication tests.
+
 Password reset uses a single-use link that expires after 60 minutes. No OTP or
 email verification is configured by default, so the reset endpoint clearly
 reports that SMTP is unavailable until a real mail provider is configured.
