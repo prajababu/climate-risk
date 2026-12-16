@@ -13,7 +13,13 @@ from pathlib import Path
 from flask.sessions import SessionInterface, SessionMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 
-DB_PATH = Path(__file__).resolve().parent / "users.db"
+# Keep the existing local database location by default. Deployments may set
+# CLIMATERISK_DATABASE_PATH to a file inside a mounted persistent volume.
+_DEFAULT_DB_PATH = Path(__file__).resolve().parent / "users.db"
+DB_PATH = Path(
+    os.environ.get("CLIMATERISK_DATABASE_PATH", str(_DEFAULT_DB_PATH))
+).expanduser().resolve()
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 RESET_TOKEN_LIFETIME_SECONDS = 60 * 60
 RESET_REQUEST_COOLDOWN_SECONDS = 60
 PASSWORD_MIN_LENGTH = 12
@@ -36,10 +42,11 @@ class ResetEmailNotConfigured(RuntimeError):
 
 @contextmanager
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 30000")
         yield conn
         conn.commit()
     except Exception:
