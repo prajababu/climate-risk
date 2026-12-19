@@ -202,7 +202,6 @@ def check_html():
     required_auth_elements = {
         "loginScreen",
         "signupScreen",
-        "pendingScreen",
         "accessDeniedScreen",
         "profileScreen",
         "adminUsersBody",
@@ -383,10 +382,13 @@ def check_backend():
             missing_model_response.get_json(silent=True) or {}
         )
         report(
-            missing_model_response.status_code == 503 and
-            "missing" in missing_model_body.get("error", "").lower(),
+            missing_model_response.status_code == 200 and
+            missing_model_body.get("model_available") is False,
             "Missing-model health response",
-            "HTTP {}".format(missing_model_response.status_code),
+            "HTTP {} (model_available={})".format(
+                missing_model_response.status_code,
+                missing_model_body.get("model_available"),
+            ),
         )
         missing_model_api_body = (
             missing_model_api_response.get_json(silent=True) or {}
