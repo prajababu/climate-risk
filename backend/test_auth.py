@@ -136,9 +136,9 @@ class AuthenticationFlowTests(unittest.TestCase):
                 (self.user["email"],),
             ).fetchone()
         self.assertNotEqual(record["password_hash"], self.user["password"])
-        self.assertEqual(record["status"], "pending")
+        self.assertEqual(record["status"], "approved")
         self.assertEqual(record["role"], "user")
-        self.assertIn("Admin approval", response.get_json()["message"])
+        self.assertIn("activated", response.get_json()["message"].lower())
         self.assertTrue(
             auth.check_password_hash(
                 record["password_hash"],
