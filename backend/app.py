@@ -498,13 +498,6 @@ def login():
             "success": False,
             "message": "Invalid email/phone number or password.",
         }), 401
-    if user["status"] == "pending":
-        record_login(identifier, user["id"], "pending_approval")
-        return jsonify({
-            "success": False,
-            "message": "Your account is waiting for Admin approval.",
-            "status": "pending",
-        }), 403
     if user["status"] != "approved":
         record_login(identifier, user["id"], "rejected")
         return jsonify({
