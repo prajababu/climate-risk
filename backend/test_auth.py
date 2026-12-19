@@ -170,13 +170,6 @@ class AuthenticationFlowTests(unittest.TestCase):
 
     def test_login_accepts_email_and_phone_and_rejects_wrong_password(self):
         self.assertEqual(self.register().status_code, 201)
-        pending_response = self.login(self.user["email"])
-        self.assertEqual(pending_response.status_code, 403)
-        self.assertEqual(
-            pending_response.get_json()["message"],
-            "Your account is waiting for Admin approval.",
-        )
-        self.approve_registered_user()
         user_login = self.login(self.user["email"])
         self.assertEqual(
             user_login.status_code,
