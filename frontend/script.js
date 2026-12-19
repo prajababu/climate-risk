@@ -4005,8 +4005,6 @@ async function loadAdminDashboard(preserveMessage) {
         ]);
         document.getElementById("adminTotalUsers").textContent =
             summary.users.total;
-        document.getElementById("adminPendingUsers").textContent =
-            summary.users.pending;
         document.getElementById("adminApprovedUsers").textContent =
             summary.users.approved;
         document.getElementById("adminRestrictedUsers").textContent =
