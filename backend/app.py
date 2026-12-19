@@ -71,11 +71,60 @@ else:
 # FLASK APPLICATION INITIALIZATION
 # =====================================
 
-app = Flask(__name__)
+def get_session_secret():
+    """Use a configured production secret or a stable local development secret."""
+    environment = os.environ.get("CLIMATERISK_ENV", "").strip().lower()
+    configured_secret = (
+        os.environ.get("CLIMATERISK_SECRET_KEY", "").strip()
+        or os.environ.get("FLASK_SECRET_KEY", "").strip()
+    )
+    if environment == "production":
+        if len(configured_secret) < 32:
+            raise RuntimeError(
+                "Set CLIMATERISK_SECRET_KEY to a private random value of at least "
+                "32 characters before starting in production."
+            )
+        return configured_secret
+    if configured_secret:
+        return configured_secret
 
-app.config["SECRET_KEY"] = os.environ.get(
-    "FLASK_SECRET_KEY",
-    "local-development-only-change-this"
+    secret_path = Path(__file__).resolve().parent / ".flask_secret_key"
+    try:
+        existing_secret = secret_path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        existing_secret = ""
+    if len(existing_secret) >= 32:
+        return existing_secret
+
+    generated_secret = secrets.token_urlsafe(48)
+    secret_path.write_text(generated_secret, encoding="utf-8")
+    try:
+        secret_path.chmod(0o600)
+    except OSError:
+        pass
+    return generated_secret
+
+
+app = Flask(__name__)
+production_mode = (
+    os.environ.get("CLIMATERISK_ENV", "").strip().lower() == "production"
+)
+cookie_secure = (
+    os.environ.get("CLIMATERISK_COOKIE_SECURE", "").strip().lower()
+    in ("1", "true", "yes")
+)
+if production_mode and not cookie_secure:
+    raise RuntimeError(
+        "Set CLIMATERISK_COOKIE_SECURE=true when CLIMATERISK_ENV=production."
+    )
+
+app.config.update(
+    SECRET_KEY=get_session_secret(),
+    SESSION_COOKIE_SECURE=cookie_secure,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_PATH="/",
+    PERMANENT_SESSION_LIFETIME=timedelta(seconds=30 * 60),
 )
 
 # Use the SQLite-backed server-side session store required by session.regenerate().
@@ -389,13 +438,6 @@ def enforce_api_access():
         }), 401
 
     g.current_user = dict(user)
-    if user["status"] == "pending":
-        session.clear()
-        return jsonify({
-            "success": False,
-            "message": "Your account is waiting for Admin approval.",
-            "error": "Account approval is pending.",
-        }), 403
     if user["status"] != "approved":
         session.clear()
         return jsonify({
@@ -505,13 +547,6 @@ def login():
             "success": False,
             "message": "Invalid email/phone number or password.",
         }), 401
-    if user["status"] == "pending":
-        record_login(identifier, user["id"], "pending_approval")
-        return jsonify({
-            "success": False,
-            "message": "Your account is waiting for Admin approval.",
-            "status": "pending",
-        }), 403
     if user["status"] != "approved":
         record_login(identifier, user["id"], "rejected")
         return jsonify({

@@ -224,7 +224,6 @@
 
             <div class="stats-grid admin-stats-grid">
                 <div class="stat-card"><span>Total registered users</span><h2 id="adminTotalUsers">—</h2></div>
-                <div class="stat-card"><span>Pending approval</span><h2 id="adminPendingUsers">—</h2></div>
                 <div class="stat-card"><span>Approved users</span><h2 id="adminApprovedUsers">—</h2></div>
                 <div class="stat-card"><span>Rejected / blocked</span><h2 id="adminRestrictedUsers">—</h2></div>
             </div>
@@ -243,7 +242,7 @@
 
             <section class="panel admin-users-panel">
                 <div class="admin-section-heading">
-                    <div><h3>User management</h3><p>Approve, restrict, update permissions or remove an account.</p></div>
+                    <div><h3>User management</h3><p>Block, update permissions or remove an account.</p></div>
                     <div class="admin-user-filters">
                         <label class="sr-only" for="adminUserSearch">Search users</label>
                         <input id="adminUserSearch" type="search" placeholder="Search name, email or phone">
@@ -875,13 +874,6 @@
 
             <div class="account-layout">
                 <section class="panel account-card">
-                    <div class="account-screen" id="pendingScreen" hidden>
-                        <span class="account-state-icon">◷</span>
-                        <h2>Approval pending</h2>
-                        <p class="account-intro">Your account is waiting for Admin approval. You will be able to access the ClimateRisk AI dashboard after your account is approved.</p>
-                        <button type="button" class="account-secondary-button" data-auth-screen="loginScreen">Back to sign in</button>
-                    </div>
-
                     <div class="account-screen" id="accessDeniedScreen" hidden>
                         <span class="account-state-icon account-state-denied">!</span>
                         <h2>Access unavailable</h2>

@@ -77,6 +77,9 @@ def init_auth_db():
                         column, definition
                     )
                 )
+        # Legacy accounts awaiting manual approval become active automatically.
+        # Explicitly rejected accounts and blocked accounts remain restricted.
+        conn.execute("UPDATE users SET status = 'approved' WHERE status = 'pending'")
         conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_admin
             ON users(role) WHERE role = 'admin'
@@ -470,12 +473,12 @@ def register_user(full_name, email, phone, password, confirm_password):
         with get_connection() as conn:
             conn.execute("""
                 INSERT INTO users
-                    (full_name, email, phone, password_hash, permissions)
-                VALUES (?, ?, ?, ?, ?)
+                    (full_name, email, phone, password_hash, status, permissions)
+                VALUES (?, ?, ?, ?, 'approved', ?)
             """, (
                 full_name, email, phone, password_hash, permissions
             ))
-        return True, "Your account is waiting for Admin approval."
+        return True, "Your account has been created and activated successfully."
     except sqlite3.IntegrityError:
         return False, "Email address or phone number is already registered."
 

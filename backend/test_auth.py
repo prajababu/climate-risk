@@ -97,22 +97,14 @@ class AuthenticationFlowTests(unittest.TestCase):
         return self.client.delete(path, headers=request_headers)
 
     def approve_registered_user(self):
+        # Registration now activates accounts automatically.
         with auth.get_connection() as conn:
             user = conn.execute(
                 "SELECT id FROM users WHERE email = ?",
                 (self.user["email"],),
             ).fetchone()
         self.assertIsNotNone(user)
-        self.assertEqual(
-            self.login(self.admin["email"], self.admin["password"]).status_code,
-            200,
-        )
-        response = self.api_post(
-            "/api/admin/users/{}/approve".format(user["id"]),
-            json={},
-        )
-        self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(self.api_post("/api/auth/logout").status_code, 200)
+        self.assertEqual(user["id"] > 0, True)
         return user["id"]
 
     def register(self):
@@ -136,9 +128,9 @@ class AuthenticationFlowTests(unittest.TestCase):
                 (self.user["email"],),
             ).fetchone()
         self.assertNotEqual(record["password_hash"], self.user["password"])
-        self.assertEqual(record["status"], "pending")
+        self.assertEqual(record["status"], "approved")
         self.assertEqual(record["role"], "user")
-        self.assertIn("Admin approval", response.get_json()["message"])
+        self.assertIn("activated", response.get_json()["message"].lower())
         self.assertTrue(
             auth.check_password_hash(
                 record["password_hash"],
@@ -170,13 +162,6 @@ class AuthenticationFlowTests(unittest.TestCase):
 
     def test_login_accepts_email_and_phone_and_rejects_wrong_password(self):
         self.assertEqual(self.register().status_code, 201)
-        pending_response = self.login(self.user["email"])
-        self.assertEqual(pending_response.status_code, 403)
-        self.assertEqual(
-            pending_response.get_json()["message"],
-            "Your account is waiting for Admin approval.",
-        )
-        self.approve_registered_user()
         user_login = self.login(self.user["email"])
         self.assertEqual(
             user_login.status_code,
@@ -477,7 +462,7 @@ class AuthenticationFlowTests(unittest.TestCase):
                 (self.user["email"],),
             ).fetchone()
         self.assertEqual(user["role"], "user")
-        self.assertEqual(user["status"], "pending")
+        self.assertEqual(user["status"], "approved")
 
     def test_production_session_secret_must_come_from_environment(self):
         with mock.patch.dict(

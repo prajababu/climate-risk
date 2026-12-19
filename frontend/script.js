@@ -3914,16 +3914,6 @@ function renderAdminUsers(users) {
         const actionsCell = document.createElement("td");
         const actions = document.createElement("div");
         actions.className = "admin-actions";
-        if (user.status !== "approved") {
-            addAdminActionButton(actions, "Approve", () => requestAdminApi(
-                `users/${user.id}/approve`, "POST", {}
-            ));
-        }
-        if (user.status !== "rejected") {
-            addAdminActionButton(actions, "Reject", () => requestAdminApi(
-                `users/${user.id}/reject`, "POST", {}
-            ));
-        }
         addAdminActionButton(
             actions,
             user.access_enabled ? "Block" : "Unblock",
@@ -4015,8 +4005,6 @@ async function loadAdminDashboard(preserveMessage) {
         ]);
         document.getElementById("adminTotalUsers").textContent =
             summary.users.total;
-        document.getElementById("adminPendingUsers").textContent =
-            summary.users.pending;
         document.getElementById("adminApprovedUsers").textContent =
             summary.users.approved;
         document.getElementById("adminRestrictedUsers").textContent =
@@ -4103,13 +4091,7 @@ document.getElementById("loginForm").addEventListener("submit", async event => {
                 : "dashboard");
         }
     } catch (error) {
-        if (error.result?.status === "pending") {
-            showAccountScreen("pendingScreen");
-            setAccountStatus(
-                "Your account is waiting for Admin approval.",
-                false
-            );
-        } else if (error.status === 403) {
+        if (error.status === 403) {
             document.getElementById("accessDeniedMessage").textContent =
                 error.message || "Your account does not currently have access.";
             showAccountScreen("accessDeniedScreen");
@@ -4149,15 +4131,20 @@ document.getElementById("signupForm").addEventListener("submit", async event => 
     };
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
-    setAccountStatus("Submitting your account for approval…", false);
+    setAccountStatus("Creating and activating your account…", false);
     try {
         await requestAuthApi("signup", "POST", payload);
+        await requestAuthApi("login", "POST", {
+            identifier: payload.email,
+            password: payload.password
+        });
         form.reset();
-        showAccountScreen("pendingScreen");
-        setAccountStatus(
-            "Your account is waiting for Admin approval.",
-            false
-        );
+        if (await loadAccountProfile()) {
+            openPage(authenticatedUser.role === "admin"
+                ? "admin-dashboard"
+                : "dashboard");
+            setAccountStatus("Your account is active. Welcome to ClimateRisk AI!", false);
+        }
     } catch (error) {
         setAccountStatus(error.message || "Account creation failed.", true);
     } finally {
