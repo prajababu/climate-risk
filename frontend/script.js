@@ -4149,15 +4149,20 @@ document.getElementById("signupForm").addEventListener("submit", async event => 
     };
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
-    setAccountStatus("Submitting your account for approval…", false);
+    setAccountStatus("Creating your account…", false);
     try {
         await requestAuthApi("signup", "POST", payload);
+        await requestAuthApi("login", "POST", {
+            identifier: payload.email,
+            password: payload.password
+        });
         form.reset();
-        showAccountScreen("pendingScreen");
-        setAccountStatus(
-            "Your account is waiting for Admin approval.",
-            false
-        );
+        if (await loadAccountProfile()) {
+            openPage(authenticatedUser.role === "admin"
+                ? "admin-dashboard"
+                : "dashboard");
+            setAccountStatus("Your account is active. Welcome to ClimateRisk AI!", false);
+        }
     } catch (error) {
         setAccountStatus(error.message || "Account creation failed.", true);
     } finally {
