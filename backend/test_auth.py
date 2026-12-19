@@ -462,7 +462,7 @@ class AuthenticationFlowTests(unittest.TestCase):
                 (self.user["email"],),
             ).fetchone()
         self.assertEqual(user["role"], "user")
-        self.assertEqual(user["status"], "pending")
+        self.assertEqual(user["status"], "approved")
 
     def test_production_session_secret_must_come_from_environment(self):
         with mock.patch.dict(
