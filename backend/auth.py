@@ -77,6 +77,9 @@ def init_auth_db():
                         column, definition
                     )
                 )
+        # Legacy accounts awaiting manual approval become active automatically.
+        # Explicitly rejected accounts and blocked accounts remain restricted.
+        conn.execute("UPDATE users SET status = 'approved' WHERE status = 'pending'")
         conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_admin
             ON users(role) WHERE role = 'admin'
