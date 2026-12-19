@@ -389,13 +389,6 @@ def enforce_api_access():
         }), 401
 
     g.current_user = dict(user)
-    if user["status"] == "pending":
-        session.clear()
-        return jsonify({
-            "success": False,
-            "message": "Your account is waiting for Admin approval.",
-            "error": "Account approval is pending.",
-        }), 403
     if user["status"] != "approved":
         session.clear()
         return jsonify({
