@@ -3914,16 +3914,6 @@ function renderAdminUsers(users) {
         const actionsCell = document.createElement("td");
         const actions = document.createElement("div");
         actions.className = "admin-actions";
-        if (user.status !== "approved") {
-            addAdminActionButton(actions, "Approve", () => requestAdminApi(
-                `users/${user.id}/approve`, "POST", {}
-            ));
-        }
-        if (user.status !== "rejected") {
-            addAdminActionButton(actions, "Reject", () => requestAdminApi(
-                `users/${user.id}/reject`, "POST", {}
-            ));
-        }
         addAdminActionButton(
             actions,
             user.access_enabled ? "Block" : "Unblock",
