@@ -478,7 +478,7 @@ def register_user(full_name, email, phone, password, confirm_password):
             """, (
                 full_name, email, phone, password_hash, permissions
             ))
-        return True, "Your account is waiting for Admin approval."
+        return True, "Your account has been created and activated successfully."
     except sqlite3.IntegrityError:
         return False, "Email address or phone number is already registered."
 
