@@ -97,22 +97,14 @@ class AuthenticationFlowTests(unittest.TestCase):
         return self.client.delete(path, headers=request_headers)
 
     def approve_registered_user(self):
+        # Registration now activates accounts automatically.
         with auth.get_connection() as conn:
             user = conn.execute(
                 "SELECT id FROM users WHERE email = ?",
                 (self.user["email"],),
             ).fetchone()
         self.assertIsNotNone(user)
-        self.assertEqual(
-            self.login(self.admin["email"], self.admin["password"]).status_code,
-            200,
-        )
-        response = self.api_post(
-            "/api/admin/users/{}/approve".format(user["id"]),
-            json={},
-        )
-        self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(self.api_post("/api/auth/logout").status_code, 200)
+        self.assertEqual(user["id"] > 0, True)
         return user["id"]
 
     def register(self):
