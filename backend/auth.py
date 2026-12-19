@@ -473,8 +473,8 @@ def register_user(full_name, email, phone, password, confirm_password):
         with get_connection() as conn:
             conn.execute("""
                 INSERT INTO users
-                    (full_name, email, phone, password_hash, permissions)
-                VALUES (?, ?, ?, ?, ?)
+                    (full_name, email, phone, password_hash, status, permissions)
+                VALUES (?, ?, ?, ?, 'approved', ?)
             """, (
                 full_name, email, phone, password_hash, permissions
             ))
