@@ -4103,13 +4103,7 @@ document.getElementById("loginForm").addEventListener("submit", async event => {
                 : "dashboard");
         }
     } catch (error) {
-        if (error.result?.status === "pending") {
-            showAccountScreen("pendingScreen");
-            setAccountStatus(
-                "Your account is waiting for Admin approval.",
-                false
-            );
-        } else if (error.status === 403) {
+        if (error.status === 403) {
             document.getElementById("accessDeniedMessage").textContent =
                 error.message || "Your account does not currently have access.";
             showAccountScreen("accessDeniedScreen");
