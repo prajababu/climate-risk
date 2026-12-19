@@ -4131,7 +4131,7 @@ document.getElementById("signupForm").addEventListener("submit", async event => 
     };
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
-    setAccountStatus("Creating your account…", false);
+    setAccountStatus("Creating and activating your account…", false);
     try {
         await requestAuthApi("signup", "POST", payload);
         await requestAuthApi("login", "POST", {
