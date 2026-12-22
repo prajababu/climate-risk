@@ -3738,10 +3738,30 @@ function setAccountSignedIn(signedIn) {
         authenticatedUser = null;
         updateNavigationAccess();
     }
-    document.getElementById("accountShortcutTitle").textContent =
-        signedIn ? "My Account" : "Account";
-    document.getElementById("accountShortcutStatus").textContent =
-        signedIn ? "Signed in" : "Sign in or create an account";
+
+    const accountName = signedIn
+        ? String(authenticatedUser?.full_name || "").trim()
+        : "";
+    const accountShortcutTitle = document.getElementById("accountShortcutTitle");
+    const accountShortcutStatus = document.getElementById("accountShortcutStatus");
+    const accountShortcutAvatar = document.querySelector("#accountShortcut .avatar");
+
+    if (accountShortcutTitle) {
+        accountShortcutTitle.textContent = accountName || (signedIn ? "My Account" : "Account");
+    }
+    if (accountShortcutStatus) {
+        accountShortcutStatus.textContent =
+            signedIn ? "Signed in" : "Sign in or create an account";
+    }
+    if (accountShortcutAvatar) {
+        accountShortcutAvatar.textContent = accountName
+            ? Array.from(accountName)[0].toLocaleUpperCase()
+            : "C";
+        accountShortcutAvatar.setAttribute(
+            "aria-label",
+            accountName ? `Account for ${accountName}` : "ClimateRisk AI account"
+        );
+    }
 }
 
 function updateNavigationAccess() {
